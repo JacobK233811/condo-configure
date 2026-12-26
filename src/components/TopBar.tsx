@@ -120,6 +120,7 @@ export function TopBar(p: Props) {
             <div className="menu toggles">
               <Toggle checked={s.snap} onChange={(v) => set({ snap: v })}>Snap to 3" grid and walls (hold Alt to skip)</Toggle>
               <Toggle checked={s.showGrid} onChange={(v) => set({ showGrid: v })}>Show grid</Toggle>
+              <Toggle checked={s.showSlabPhotos} onChange={(v) => set({ showSlabPhotos: v })}>Show slab veining photos</Toggle>
               <Toggle checked={s.showClearance} onChange={(v) => set({ showClearance: v })}>Show front clearances</Toggle>
               <Toggle checked={s.showPhotos} onChange={(v) => set({ showPhotos: v })}>Photos on the plan</Toggle>
               <Toggle checked={s.showReference} onChange={(v) => set({ showReference: v })}>Overlay builder's floor plan</Toggle>

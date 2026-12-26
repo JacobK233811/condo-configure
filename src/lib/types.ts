@@ -9,7 +9,15 @@ export type Category =
   | 'desk'
   | 'lighting'
   | 'rug'
+  | 'stone'
   | 'other';
+
+export interface TopNotch {
+  /** Offset from the piece's left edge, in inches. */
+  x: number;
+  width: number;
+  depth: number;
+}
 
 /** A piece of furniture in the inventory. All lengths are inches. */
 export interface Item {
@@ -23,6 +31,10 @@ export interface Item {
   legWidth?: number;
   /** L-shape only: thickness of the horizontal leg (front side). */
   legDepth?: number;
+  /** L-shape only: mirror horizontally (tall leg on right, notch on top-left). */
+  flipX?: boolean;
+  /** Rect only: rectangular cutout along the top edge. */
+  notch?: TopNotch;
   height?: number;
   color: string;
   image?: string;
@@ -69,5 +81,6 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   desk: 'Desk',
   lighting: 'Lighting',
   rug: 'Rug',
+  stone: 'Stone slab',
   other: 'Other',
 };

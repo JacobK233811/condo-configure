@@ -8,6 +8,7 @@ import { Thumb } from './components/Thumb';
 import { TopBar } from './components/TopBar';
 import { Tray } from './components/Tray';
 import { download, exportSvgPng } from './lib/files';
+import { CONDO_VIEW_BOUNDS, SLABS_VIEW_BOUNDS } from './lib/floorplan';
 import { analyzeLayout, normAngle, placedRects, snapPosition } from './lib/geometry';
 import { seedDoc } from './lib/seed';
 import { isDoc, uid, useDocStore } from './lib/store';
@@ -15,7 +16,7 @@ import type { Doc, Item, Layout, Placement, Pt } from './lib/types';
 import { ago, useSync, type Sync } from './lib/useSync';
 
 const VIEW_KEY = 'condo-configure:view';
-const DEFAULT_VIEW: ViewSettings = { snap: true, showClearance: true, showPhotos: false, showReference: false, showGrid: true };
+const DEFAULT_VIEW: ViewSettings = { snap: true, showClearance: true, showPhotos: false, showReference: false, showGrid: true, showSlabPhotos: true };
 
 function loadView(): ViewSettings {
   try {
@@ -399,6 +400,11 @@ export default function App() {
               layout.placements.length > 0 && <span className="pill ok">Everything fits</span>
             )}
             {clearanceWarnings > 0 && settings.showClearance && <span className="pill warn">{clearanceWarnings} clearance blocked</span>}
+          </div>
+          <div className="plan-jumps" role="group" aria-label="Focus area">
+            <button type="button" onClick={() => canvasRef.current?.fit(CONDO_VIEW_BOUNDS)}>Condo</button>
+            <button type="button" onClick={() => canvasRef.current?.fit(SLABS_VIEW_BOUNDS)}>Slabs</button>
+            <button type="button" onClick={() => canvasRef.current?.fit()}>Fit all</button>
           </div>
           <div className="plan-hints">
             {tool === 'measure'

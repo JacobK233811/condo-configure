@@ -154,8 +154,47 @@ export const ROOMS: Room[] = [
   { name: 'Balcony', dims: '55 sq ft', rect: r(112, -54, 128, 54), floor: 'wood', label: [176, -30] },
 ];
 
+/** Two disjoint adjacent Taj Mahal Honed slabs (130" × 78" each), placed side-by-side so the bookmatched V veining aligns visually. */
+export interface SlabDef {
+  id: string;
+  name: string;
+  dims: string;
+  rect: Rect;
+  image: string;
+  label: Pt;
+}
+
+export const SLAB_W = 130;
+export const SLAB_H = 78;
+export const SLAB_21: SlabDef = {
+  id: 'slab-21',
+  name: 'Taj Mahal Honed · Slab #21',
+  dims: `130" × 78"`,
+  rect: r(384, 135, SLAB_W, SLAB_H),
+  image: 'reference/slab-21.jpg',
+  label: [384 + SLAB_W / 2, 120],
+};
+export const SLAB_22: SlabDef = {
+  id: 'slab-22',
+  name: 'Taj Mahal Honed · Slab #22',
+  dims: `130" × 78"`,
+  rect: r(534, 135, SLAB_W, SLAB_H),
+  image: 'reference/slab-22.jpg',
+  label: [534 + SLAB_W / 2, 120],
+};
+export const SLABS: SlabDef[] = [SLAB_21, SLAB_22];
+
+/** Thin frame edges outside each slab so pieces snap flush to slab borders without reducing the 130" × 78" cuttable area. */
+const slabEdges = (rc: Rect, t = 2): Rect[] => [
+  r(rc.x - t, rc.y - t, rc.w + t * 2, t),
+  r(rc.x - t, rc.y + rc.h, rc.w + t * 2, t),
+  r(rc.x - t, rc.y, t, rc.h),
+  r(rc.x + rc.w, rc.y, t, rc.h),
+];
+export const SLAB_FRAME_RECTS: Rect[] = [...slabEdges(SLAB_21.rect), ...slabEdges(SLAB_22.rect)];
+
 /** Regions a piece must stay inside. */
-export const FLOOR_BOUNDS: Rect[] = [r(6, 10, 305, 341), r(112, -54, 128, 54)];
+export const FLOOR_BOUNDS: Rect[] = [r(6, 10, 305, 341), r(112, -54, 128, 54), SLAB_21.rect, SLAB_22.rect];
 
 export interface Door {
   hinge: Pt;
@@ -195,4 +234,6 @@ export const REFERENCE_IMAGE = {
   height: (847 * 12) / 21,
 };
 
-export const VIEW_BOUNDS: Rect = r(-24, -72, UNIT_W + 48, UNIT_H + 96);
+export const CONDO_VIEW_BOUNDS: Rect = r(-24, -72, UNIT_W + 48, UNIT_H + 96);
+export const SLABS_VIEW_BOUNDS: Rect = r(SLAB_21.rect.x - 18, SLAB_21.rect.y - 34, SLAB_22.rect.x + SLAB_22.rect.w - SLAB_21.rect.x + 36, SLAB_H + 62);
+export const VIEW_BOUNDS: Rect = r(-24, -72, SLAB_22.rect.x + SLAB_22.rect.w + 48, UNIT_H + 96);

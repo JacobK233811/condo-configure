@@ -4,6 +4,7 @@ import {
   GLASS_RECTS,
   OBSTACLES,
   RAILING_RECTS,
+  SLAB_FRAME_RECTS,
   WALL_RECTS,
   ZONES,
   rectPoly,
@@ -23,6 +24,15 @@ export function legSizes(item: Item) {
   return { lw, ld };
 }
 
+export function notchValues(item: Item) {
+  if (!item.notch || item.shape !== 'rect') return null;
+  const x = Math.max(0, Math.min(item.notch.x, item.width));
+  const nw = Math.max(0, Math.min(item.notch.width, item.width - x));
+  const nd = Math.max(0, Math.min(item.notch.depth, item.depth));
+  if (nw <= 0 || nd <= 0) return null;
+  return { x, w: nw, d: nd };
+}
+
 /** Convex polygons making up the piece, centred on the origin, unrotated. */
 export function localPolys(item: Item): Pt[][] {
   const w = item.width;
@@ -40,10 +50,27 @@ export function localPolys(item: Item): Pt[][] {
     const { lw, ld } = legSizes(item);
     const x0 = -w / 2;
     const y0 = -d / 2;
+    if (item.flipX) {
+      return [
+        rectPoly({ x: w / 2 - lw, y: y0, w: lw, h: d }),
+        rectPoly({ x: x0, y: d / 2 - ld, w: w - lw, h: ld }),
+      ];
+    }
     return [
       rectPoly({ x: x0, y: y0, w: lw, h: d }),
       rectPoly({ x: x0 + lw, y: d / 2 - ld, w: w - lw, h: ld }),
     ];
+  }
+  const n = notchValues(item);
+  if (n) {
+    const x0 = -w / 2;
+    const y0 = -d / 2;
+    const parts: Pt[][] = [];
+    if (n.x > 0) parts.push(rectPoly({ x: x0, y: y0, w: n.x, h: d }));
+    if (d - n.d > 0) parts.push(rectPoly({ x: x0 + n.x, y: y0 + n.d, w: n.w, h: d - n.d }));
+    const rightW = w - (n.x + n.w);
+    if (rightW > 0) parts.push(rectPoly({ x: x0 + n.x + n.w, y: y0, w: rightW, h: d }));
+    return parts;
   }
   return [rectPoly({ x: -w / 2, y: -d / 2, w, h: d })];
 }
@@ -60,7 +87,16 @@ export function localPath(item: Item): string {
     const { lw, ld } = legSizes(item);
     const x0 = -w / 2;
     const y0 = -d / 2;
+    if (item.flipX) {
+      return `M ${w / 2 - lw} ${y0} H ${w / 2} V ${d / 2} H ${x0} V ${d / 2 - ld} H ${w / 2 - lw} Z`;
+    }
     return `M ${x0} ${y0} H ${x0 + lw} V ${d / 2 - ld} H ${w / 2} V ${d / 2} H ${x0} Z`;
+  }
+  const n = notchValues(item);
+  if (n) {
+    const x0 = -w / 2;
+    const y0 = -d / 2;
+    return `M ${x0} ${y0} H ${x0 + n.x} V ${y0 + n.d} H ${x0 + n.x + n.w} V ${y0} H ${w / 2} V ${d / 2} H ${x0} Z`;
   }
   return `M ${-w / 2} ${-d / 2} H ${w / 2} V ${d / 2} H ${-w / 2} Z`;
 }
@@ -164,6 +200,7 @@ export const MAGNET_RECTS: Rect[] = [
   ...WALL_RECTS,
   ...GLASS_RECTS,
   ...RAILING_RECTS,
+  ...SLAB_FRAME_RECTS,
   ...OBSTACLES.map((o) => o.rect),
   ...ZONES.map((z) => z.rect),
 ];

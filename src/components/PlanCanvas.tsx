@@ -10,6 +10,10 @@ import {
   RAILING_RECTS,
   REFERENCE_IMAGE,
   ROOMS,
+  SLAB_21,
+  SLAB_22,
+  SLAB_FRAME_RECTS,
+  SLABS,
   UNIT_H,
   UNIT_W,
   VIEW_BOUNDS,
@@ -39,6 +43,7 @@ export interface ViewSettings {
   showPhotos: boolean;
   showReference: boolean;
   showGrid: boolean;
+  showSlabPhotos: boolean;
 }
 
 export interface Measure {
@@ -51,7 +56,7 @@ export interface CanvasHandle {
   clientToWorld(cx: number, cy: number): Pt | null;
   svg(): SVGSVGElement | null;
   zoom(factor: number): void;
-  fit(): void;
+  fit(bounds?: Rect): void;
   center(): Pt;
 }
 
@@ -126,10 +131,12 @@ const polar = (p: Pt, r: number, deg: number): Pt => [
   p[1] + r * Math.sin((deg * Math.PI) / 180),
 ];
 
-function StaticPlan({ showGrid }: { showGrid: boolean }) {
+function StaticPlan({ showGrid, showSlabPhotos }: { showGrid: boolean; showSlabPhotos: boolean }) {
+  const slabsMidX = (SLAB_21.rect.x + SLAB_22.rect.x + SLAB_22.rect.w) / 2;
+  const slabsBotY = SLAB_21.rect.y + SLAB_21.rect.h;
   return (
     <g>
-      <rect x={-400} y={-400} width={UNIT_W + 800} height={UNIT_H + 800} fill="url(#grass)" />
+      <rect x={-400} y={-400} width={SLAB_22.rect.x + SLAB_22.rect.w + 800} height={UNIT_H + 800} fill="url(#grass)" />
       {ROOMS.map((rm, i) => (
         <rect key={i} {...rectProps(rm.rect)} fill={rm.floor === 'carpet' ? 'url(#carpet)' : 'url(#wood)'} />
       ))}
@@ -140,8 +147,40 @@ function StaticPlan({ showGrid }: { showGrid: boolean }) {
           fill={z.pattern === 'tile' ? 'url(#tile)' : z.pattern === 'laundry' ? '#e6e8ea' : 'url(#closet)'}
         />
       ))}
+      {/* disjointed stone slab rooms */}
+      {SLABS.map((slab) => (
+        <g key={slab.id}>
+          <rect {...rectProps(slab.rect)} fill="#efeae1" />
+          {showSlabPhotos && (
+            <image
+              href={assetUrl(slab.image)}
+              x={slab.rect.x}
+              y={slab.rect.y}
+              width={slab.rect.w}
+              height={slab.rect.h}
+              preserveAspectRatio="none"
+            />
+          )}
+          <g textAnchor="middle" fill="#2d2a26" pointerEvents="none">
+            <text x={slab.label[0]} y={slab.label[1]} fontSize={8} fontWeight={700} letterSpacing={0.2}>
+              {slab.name}
+            </text>
+            <text x={slab.label[0]} y={slab.label[1] + 9} fontSize={5.5} fill="#5b5449">
+              {slab.dims}
+            </text>
+          </g>
+        </g>
+      ))}
+      <g fill="#2d2a26">
+        {SLAB_FRAME_RECTS.map((rc, i) => (
+          <rect key={i} {...rectProps(rc)} />
+        ))}
+      </g>
+      <text x={slabsMidX} y={slabsBotY + 12} fontSize={5.5} fill="#4b463f" textAnchor="middle" pointerEvents="none" fontStyle="italic">
+        Bookmatched slabs · V-vein alignment zone (disjointed from condo layout)
+      </text>
       {showGrid && (
-        <g>
+        <g pointerEvents="none">
           {FLOOR_BOUNDS.map((b, i) => (
             <rect key={i} {...rectProps(b)} fill="url(#grid)" />
           ))}
@@ -347,10 +386,9 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
   const [rotPreview, setRotPreview] = useState<{ itemId: string; rotation: number } | null>(null);
   const [draft, setDraft] = useState<{ a: Pt; b: Pt } | null>(null);
 
-  const fitView = useCallback((w: number, h: number): View => {
-    const b = VIEW_BOUNDS;
-    const s = Math.max(0.05, Math.min(w / b.w, h / b.h));
-    return { cx: b.x + b.w / 2, cy: b.y + b.h / 2, s };
+  const fitView = useCallback((w: number, h: number, bounds: Rect = VIEW_BOUNDS): View => {
+    const s = Math.max(0.05, Math.min(w / bounds.w, h / bounds.h));
+    return { cx: bounds.x + bounds.w / 2, cy: bounds.y + bounds.h / 2, s };
   }, []);
 
   useEffect(() => {
@@ -407,7 +445,7 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
       },
       svg: () => svgRef.current,
       zoom: (f) => zoomAt(null, null, f),
-      fit: () => setView(fitView(size.w, size.h)),
+      fit: (bounds) => setView(fitView(size.w, size.h, bounds)),
       center: () => [v.cx, v.cy],
     }),
     [toWorld, zoomAt, fitView, size.w, size.h, v.cx, v.cy],
@@ -545,6 +583,7 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
     const polys = worldPolys(item, p);
     const bounds = polysBounds(polys);
     const isRug = item.category === 'rug';
+    const isStone = item.category === 'stone';
     const clear = localClearanceRect(item);
     const dark = luminance(item.color) < 0.55;
     const fs = Math.max(3, Math.min(7, Math.min(bounds.h * 0.3, bounds.w * 0.22)));
@@ -585,15 +624,15 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
           <g
             onPointerDown={(e) => onPiecePointerDown(e, p)}
             style={{ cursor: tool === 'select' ? (lifted ? 'grabbing' : 'grab') : undefined }}
-            filter={isRug ? undefined : lifted ? 'url(#lift)' : 'url(#drop)'}
+            filter={isRug || (isStone && !lifted) ? undefined : lifted ? 'url(#lift)' : 'url(#drop)'}
             transform={lifted && !rotPreview ? 'translate(0 -2.5) scale(1.03)' : undefined}
           >
             <path
               d={localPath(item)}
               fill={item.color}
-              fillOpacity={isRug ? 0.55 : 1}
-              stroke={invalid ? '#e5484d' : shade(item.color, 0.65)}
-              strokeWidth={invalid ? 1.6 : 0.7}
+              fillOpacity={isStone ? (lifted || selected ? 0.42 : 0.3) : isRug ? 0.55 : 1}
+              stroke={invalid ? '#e5484d' : shade(item.color, isStone ? 0.55 : 0.65)}
+              strokeWidth={invalid ? 1.6 : isStone ? 1.05 : 0.7}
             />
             {settings.showPhotos && item.image && (
               <>
@@ -614,7 +653,7 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
                 </g>
               </>
             )}
-            {item.shape !== 'circle' && !isRug && (
+            {item.shape !== 'circle' && !isRug && !isStone && (
               <line
                 x1={-item.width / 2 + 1.5}
                 y1={d / 2 - 1.5}
@@ -637,9 +676,9 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
           fontSize={fs}
           textAnchor="middle"
           dominantBaseline="middle"
-          fill={settings.showPhotos && item.image ? '#fff' : dark ? '#fff' : '#2a2520'}
-          stroke={settings.showPhotos && item.image ? 'rgba(0,0,0,.65)' : dark ? 'rgba(0,0,0,.35)' : 'rgba(255,255,255,.6)'}
-          strokeWidth={fs * 0.18}
+          fill={isStone || (settings.showPhotos && item.image) || dark ? '#fff' : '#2a2520'}
+          stroke={isStone || (settings.showPhotos && item.image) ? 'rgba(0,0,0,.72)' : dark ? 'rgba(0,0,0,.35)' : 'rgba(255,255,255,.6)'}
+          strokeWidth={fs * (isStone ? 0.24 : 0.18)}
           paintOrder="stroke"
           fontWeight={600}
           pointerEvents="none"
@@ -731,7 +770,7 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
         onPointerCancel={onPointerUp}
       >
         <Defs />
-        <StaticPlan showGrid={settings.showGrid} />
+        <StaticPlan showGrid={settings.showGrid} showSlabPhotos={settings.showSlabPhotos} />
         {settings.showReference && (
           <image
             {...REFERENCE_IMAGE}

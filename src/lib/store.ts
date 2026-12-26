@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { seedDoc } from './seed';
+import { seedDoc, STONE_ITEMS, stonePresetLayouts } from './seed';
 import type { Doc } from './types';
 
 const KEY = 'condo-configure:v1';
@@ -25,12 +25,31 @@ export function isDoc(x: unknown): x is Doc {
   );
 }
 
+/** Non-destructively adds stone slab pieces and saved stone layout slots to older browser saves. */
+function migrateDoc(d: Doc): Doc {
+  const itemIds = new Set(d.items.map((i) => i.id));
+  const missingItems = STONE_ITEMS.filter((i) => !itemIds.has(i.id)).map((i) => ({ ...i }));
+  const hasStoneLayouts = d.layouts.some((l) => l.id === 'layout-schematic' || l.id === 'layout-photo-markup');
+  if (missingItems.length === 0 && hasStoneLayouts) return d;
+
+  const stoneIdSet = new Set(STONE_ITEMS.map((i) => i.id));
+  const firstCondo = (d.layouts[0]?.placements ?? []).filter((p) => !stoneIdSet.has(p.itemId));
+  const existingLayoutIds = new Set(d.layouts.map((l) => l.id));
+  const missingLayouts = hasStoneLayouts ? [] : stonePresetLayouts(firstCondo).filter((l) => !existingLayoutIds.has(l.id));
+
+  return {
+    ...d,
+    items: [...d.items, ...missingItems],
+    layouts: [...d.layouts, ...missingLayouts],
+  };
+}
+
 function load(): Doc {
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const d = JSON.parse(raw);
-      if (isDoc(d)) return d;
+      if (isDoc(d)) return migrateDoc(d);
     }
   } catch {
     /* fall through to the sample data */

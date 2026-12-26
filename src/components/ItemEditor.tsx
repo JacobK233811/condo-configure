@@ -62,6 +62,10 @@ export function ItemEditor({ initial, onSave, onCancel }: { initial: Item | null
     if (out.shape !== 'L') {
       delete out.legWidth;
       delete out.legDepth;
+      delete out.flipX;
+    }
+    if (out.shape !== 'rect') {
+      delete out.notch;
     }
     onSave(out);
   };
@@ -203,12 +207,16 @@ export function ItemEditor({ initial, onSave, onCancel }: { initial: Item | null
           {it.shape === 'L' && (
             <div className="field-row">
               <label className="field">
-                <span>Left arm width</span>
+                <span>{it.flipX ? 'Right arm width' : 'Left arm width'}</span>
                 <LengthInput value={it.legWidth ?? Math.round(it.width / 3)} onChange={(v) => set({ legWidth: v })} />
               </label>
               <label className="field">
                 <span>Front arm depth</span>
                 <LengthInput value={it.legDepth ?? Math.round(it.depth / 3)} onChange={(v) => set({ legDepth: v })} />
+              </label>
+              <label className="field check">
+                <input type="checkbox" checked={!!it.flipX} onChange={(e) => set({ flipX: e.target.checked || undefined })} />
+                <span>Mirror L-shape</span>
               </label>
             </div>
           )}

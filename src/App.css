@@ -72,6 +72,9 @@
 .pill.ok { background: #d8f3dc; color: #1b6b35; }
 .pill.bad { background: #fde2e1; color: #b42318; }
 .pill.warn { background: #fdecc8; color: #8a5300; }
+.plan-jumps { position: absolute; bottom: 10px; left: 10px; display: inline-flex; gap: 4px; background: rgba(255,253,248,.92); border: 1px solid #d9cfba; border-radius: 10px; padding: 4px; box-shadow: 0 2px 6px rgba(0,0,0,.1); }
+.plan-jumps button { border: 0; background: transparent; color: #3f382e; font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 7px; cursor: pointer; }
+.plan-jumps button:hover { background: #efe6d3; }
 .plan-hints { position: absolute; bottom: 10px; right: 10px; font-size: 12px; color: #3f4a37; background: rgba(255,255,255,.75); padding: 4px 10px; border-radius: 8px; pointer-events: none; }
 
 /* inspector -------------------------------------------------------------- */
