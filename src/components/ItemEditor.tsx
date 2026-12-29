@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CATALOG, SWATCHES } from '../lib/catalog';
-import { assetUrl, imageFileToDataUrl } from '../lib/files';
+import { assetUrl, hasPhoto, imageFileToDataUrl } from '../lib/files';
 import { uid } from '../lib/store';
 import { CATEGORY_LABEL, STATUS_LABEL, type Category, type Item, type Shape, type Status } from '../lib/types';
 import { LengthInput } from './Controls';
@@ -121,7 +121,7 @@ export function ItemEditor({ initial, onSave, onCancel }: { initial: Item | null
               role="button"
               tabIndex={0}
             >
-              {it.image ? <img src={assetUrl(it.image)} alt="" /> : <Thumb item={it} size={110} />}
+              {hasPhoto(it) ? <img src={assetUrl(it.image!)} alt="" /> : <Thumb item={it} size={110} />}
               <span className="photo-cta">
                 <IconImage size={14} /> {it.image ? 'Replace photo' : 'Add photo'}
               </span>

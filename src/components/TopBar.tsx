@@ -40,6 +40,9 @@ interface Props {
   onExportJson(): void;
   onImportJson(): void;
   onReset(): void;
+  onUploadPlan(): void;
+  hasSlabs: boolean;
+  hasTracedImage: boolean;
   saveChip: { tone: 'ok' | 'warn' | 'bad' | 'muted'; label: string; title: string };
   onOpenStorage(): void;
 }
@@ -120,16 +123,17 @@ export function TopBar(p: Props) {
             <div className="menu toggles">
               <Toggle checked={s.snap} onChange={(v) => set({ snap: v })}>Snap to 3" grid and walls (hold Alt to skip)</Toggle>
               <Toggle checked={s.showGrid} onChange={(v) => set({ showGrid: v })}>Show grid</Toggle>
-              <Toggle checked={s.showSlabPhotos} onChange={(v) => set({ showSlabPhotos: v })}>Show slab veining photos</Toggle>
+              {p.hasSlabs && <Toggle checked={s.showSlabPhotos} onChange={(v) => set({ showSlabPhotos: v })}>Show slab veining photos</Toggle>}
               <Toggle checked={s.showClearance} onChange={(v) => set({ showClearance: v })}>Show front clearances</Toggle>
               <Toggle checked={s.showPhotos} onChange={(v) => set({ showPhotos: v })}>Photos on the plan</Toggle>
-              <Toggle checked={s.showReference} onChange={(v) => set({ showReference: v })}>Overlay builder's floor plan</Toggle>
+              {p.hasTracedImage && <Toggle checked={s.showReference} onChange={(v) => set({ showReference: v })}>Overlay original floor plan</Toggle>}
             </div>
           )}
         </Dropdown>
         <Dropdown label={<IconMenu size={18} />} align="right" title="Export and data" className="ghost icon">
           {(close) => (
             <div className="menu">
+              <button type="button" onClick={() => (p.onUploadPlan(), close())}>Upload floor plan…</button>
               <button type="button" onClick={() => (p.onExportPng(), close())}>
                 <IconDownload size={14} /> Save plan as PNG
               </button>
@@ -137,7 +141,7 @@ export function TopBar(p: Props) {
               <button type="button" onClick={() => (p.onExportJson(), close())}>Back up everything (JSON)</button>
               <button type="button" onClick={() => (p.onImportJson(), close())}>Restore from backup…</button>
               <hr />
-              <button type="button" className="danger" onClick={() => (p.onReset(), close())}>Reset to sample data</button>
+              <button type="button" className="danger" onClick={() => (p.onReset(), close())}>Start over</button>
             </div>
           )}
         </Dropdown>
