@@ -1,11 +1,11 @@
-import { assetUrl } from '../lib/files';
+import { assetUrl, hasPhoto } from '../lib/files';
 import { itemDepth, localPath } from '../lib/geometry';
 import type { Item } from '../lib/types';
 
 /** Photo if there is one, otherwise the piece's to-scale outline in its colour. */
 export function Thumb({ item, size = 64 }: { item: Item; size?: number }) {
-  if (item.image) {
-    return <img className="thumb" src={assetUrl(item.image)} alt="" style={{ width: size, height: size }} draggable={false} />;
+  if (hasPhoto(item)) {
+    return <img className="thumb" src={assetUrl(item.image!)} alt="" style={{ width: size, height: size }} draggable={false} />;
   }
   const d = itemDepth(item);
   const m = Math.max(item.width, d) * 1.15;

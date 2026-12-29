@@ -1,9 +1,10 @@
 # condo-configure
 
-Drag-and-drop furniture planner for an 810 sq ft condo (bedroom, living/dining, kitchen, lofted den, balcony), drawn to scale in inches.
+Drag-and-drop furniture planner that works on your own floor plan, drawn to scale in inches.
 
+- **Your floor plan**: upload a PNG or JPG, click both ends of a length you know and type it. The image stays in your browser. Walls aren't detected from an uploaded drawing, so fit checks cover the plan's edges and other pieces.
 - **Inventory tray**: every piece you've entered, with optional photo, size, status (in condo / moving in / considering) and an "estimated" flag. Add pieces by hand or start from a catalog of common sizes.
-- **Plan**: drag cards onto the plan; pieces snap to a 3" grid and to walls/other furniture (hold Alt to move freely). Press R or use the handle to rotate. Red = overlapping a wall, built-in or another piece; amber = front clearance blocked.
+- **Plan**: drag cards onto the plan; pieces snap to a 3" grid and to walls/other furniture (hold Alt to move freely). Press R or use the handle to rotate. Red = overlapping another piece or leaving the plan; amber = front clearance blocked.
 - **Layouts**: keep several named layouts of the same inventory. Undo/redo, tape measure, PNG export, JSON backup/restore.
 
 ## Saving
@@ -25,4 +26,10 @@ npm run build   # static site in dist/
 npm run lint
 ```
 
-Floor-plan geometry lives in `src/lib/floorplan.ts` (traced from `public/reference/floor-plan.png`); seeded furniture is in `src/lib/seed.ts`.
+## License
+
+Source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Noncommercial use is free, as that license defines it.
+
+**Commercial licensing:** contractors, designers and other businesses need a paid license. To ask for one, [open a GitHub issue](https://github.com/JacobK233811/condo-configure/issues/new).
+
+The license does not cover third-party packages (which keep their own licenses) or floor plans and photos that users add, or images in earlier versions of this repository.

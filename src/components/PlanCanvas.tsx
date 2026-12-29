@@ -1,26 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import {
-  BARN_DOOR,
-  BIFOLD_LINES,
-  DIAGONAL_WALLS,
-  DOORS,
-  FLOOR_BOUNDS,
-  GLASS_RECTS,
-  OBSTACLES,
-  RAILING_RECTS,
-  REFERENCE_IMAGE,
-  ROOMS,
-  SLAB_21,
-  SLAB_22,
-  SLAB_FRAME_RECTS,
-  SLABS,
-  UNIT_H,
-  UNIT_W,
-  VIEW_BOUNDS,
-  WALL_RECTS,
-  ZONES,
-  type Rect,
-} from '../lib/floorplan';
+import { createElement, type ReactNode } from 'react';
+import { hasPlan, viewBounds, type Rect } from '../lib/floorplan';
 import {
   analyzeLayout,
   itemDepth,
@@ -31,9 +11,9 @@ import {
   transformPt,
   worldPolys,
 } from '../lib/geometry';
-import type { Item, Layout, Placement, Pt } from '../lib/types';
+import type { Decor, FloorPlan, Item, Layout, Placement, Pt } from '../lib/types';
 import { formatDims, formatLength } from '../lib/units';
-import { assetUrl } from '../lib/files';
+import { assetUrl, hasPhoto } from '../lib/files';
 
 export type Tool = 'select' | 'measure';
 
@@ -61,6 +41,7 @@ export interface CanvasHandle {
 }
 
 interface Props {
+  plan: FloorPlan;
   items: Map<string, Item>;
   layout: Layout;
   selectedId: string | null;
@@ -131,35 +112,46 @@ const polar = (p: Pt, r: number, deg: number): Pt => [
   p[1] + r * Math.sin((deg * Math.PI) / 180),
 ];
 
-function StaticPlan({ showGrid, showSlabPhotos }: { showGrid: boolean; showSlabPhotos: boolean }) {
-  const slabsMidX = (SLAB_21.rect.x + SLAB_22.rect.x + SLAB_22.rect.w) / 2;
-  const slabsBotY = SLAB_21.rect.y + SLAB_21.rect.h;
+const DECOR_TAGS = new Set(['rect', 'ellipse', 'circle', 'line', 'path', 'text']);
+const DECOR_ATTRS = new Set(['x', 'y', 'width', 'height', 'rx', 'ry', 'r', 'cx', 'cy', 'x1', 'y1', 'x2', 'y2', 'd', 'fill', 'stroke', 'strokeWidth', 'strokeDasharray', 'fontSize', 'fontStyle', 'fontWeight', 'textAnchor', 'dominantBaseline', 'transform']);
+
+/** Draws extras from a plan file, ignoring any tag or attribute that isn't plain geometry or text. */
+function decor(list: Decor[] | undefined): ReactNode {
+  return (list ?? [])
+    .filter((d) => DECOR_TAGS.has(d.tag))
+    .map((d, i) =>
+      createElement(
+        d.tag,
+        { key: i, pointerEvents: 'none', ...Object.fromEntries(Object.entries(d.attrs ?? {}).filter(([k]) => DECOR_ATTRS.has(k))) },
+        d.tag === 'text' ? d.text : undefined,
+      ),
+    );
+}
+
+function StaticPlan({ plan, showGrid, showSlabPhotos }: { plan: FloorPlan; showGrid: boolean; showSlabPhotos: boolean }) {
+  const vb = viewBounds(plan);
+  const home = plan.homeBounds ?? vb;
   return (
     <g>
-      <rect x={-400} y={-400} width={SLAB_22.rect.x + SLAB_22.rect.w + 800} height={UNIT_H + 800} fill="url(#grass)" />
-      {ROOMS.map((rm, i) => (
+      <rect x={vb.x - 400} y={vb.y - 400} width={vb.w + 800} height={vb.h + 800} fill="url(#grass)" />
+      {(plan.rooms ?? []).map((rm, i) => (
         <rect key={i} {...rectProps(rm.rect)} fill={rm.floor === 'carpet' ? 'url(#carpet)' : 'url(#wood)'} />
       ))}
-      {ZONES.map((z, i) => (
+      {(plan.zones ?? []).map((z, i) => (
         <rect
           key={i}
           {...rectProps(z.rect)}
           fill={z.pattern === 'tile' ? 'url(#tile)' : z.pattern === 'laundry' ? '#e6e8ea' : 'url(#closet)'}
         />
       ))}
-      {/* disjointed stone slab rooms */}
-      {SLABS.map((slab) => (
+      {plan.image && !plan.traced && (
+        <image href={plan.image.href} x={plan.image.x} y={plan.image.y} width={plan.image.width} height={plan.image.height} preserveAspectRatio="none" />
+      )}
+      {(plan.slabs ?? []).map((slab) => (
         <g key={slab.id}>
           <rect {...rectProps(slab.rect)} fill="#efeae1" />
           {showSlabPhotos && (
-            <image
-              href={assetUrl(slab.image)}
-              x={slab.rect.x}
-              y={slab.rect.y}
-              width={slab.rect.w}
-              height={slab.rect.h}
-              preserveAspectRatio="none"
-            />
+            <image href={slab.image} x={slab.rect.x} y={slab.rect.y} width={slab.rect.w} height={slab.rect.h} preserveAspectRatio="none" />
           )}
           <g textAnchor="middle" fill="#2d2a26" pointerEvents="none">
             <text x={slab.label[0]} y={slab.label[1]} fontSize={8} fontWeight={700} letterSpacing={0.2}>
@@ -172,35 +164,19 @@ function StaticPlan({ showGrid, showSlabPhotos }: { showGrid: boolean; showSlabP
         </g>
       ))}
       <g fill="#2d2a26">
-        {SLAB_FRAME_RECTS.map((rc, i) => (
+        {(plan.slabFrames ?? []).map((rc, i) => (
           <rect key={i} {...rectProps(rc)} />
         ))}
       </g>
-      <text x={slabsMidX} y={slabsBotY + 12} fontSize={5.5} fill="#4b463f" textAnchor="middle" pointerEvents="none" fontStyle="italic">
-        Bookmatched slabs · V-vein alignment zone (disjointed from condo layout)
-      </text>
       {showGrid && (
         <g pointerEvents="none">
-          {FLOOR_BOUNDS.map((b, i) => (
+          {(plan.bounds?.length ? plan.bounds : [vb]).map((b, i) => (
             <rect key={i} {...rectProps(b)} fill="url(#grid)" />
           ))}
         </g>
       )}
-      {/* bath fixtures */}
-      <g fill="#ffffff" stroke="#8d8a85" strokeWidth={0.6}>
-        <ellipse cx={17} cy={280} rx={7} ry={9.5} />
-        <rect x={6.5} y={318} width={6} height={22} rx={1.5} />
-        <ellipse cx={20} cy={329} rx={8.5} ry={7} />
-        <rect x={69.5} y={295.5} width={33.5} height={47} fill="none" strokeDasharray="1.5 1.5" />
-      </g>
-      {/* laundry + closet rods */}
-      <rect x={104} y={211} width={27} height={25} fill="#fff" stroke="#8d8a85" strokeWidth={0.6} rx={1} />
-      <g stroke="#a59d91" strokeWidth={0.6} strokeDasharray="2 1.5">
-        <line x1={14} y1={160} x2={14} y2={240} />
-        <line x1={110} y1={156} x2={110} y2={196} />
-        <line x1={118} y1={298} x2={118} y2={348} />
-      </g>
-      {ZONES.map((z, i) => (
+      {decor(plan.decorUnder)}
+      {(plan.zones ?? []).map((z, i) => (
         <text
           key={i}
           x={z.rect.x + z.rect.w / 2}
@@ -215,7 +191,7 @@ function StaticPlan({ showGrid, showSlabPhotos }: { showGrid: boolean; showSlabP
         </text>
       ))}
       {/* built-ins */}
-      {OBSTACLES.map((o, i) => (
+      {(plan.obstacles ?? []).map((o, i) => (
         <rect
           key={i}
           {...rectProps(o.rect)}
@@ -225,52 +201,28 @@ function StaticPlan({ showGrid, showSlabPhotos }: { showGrid: boolean; showSlabP
           strokeWidth={0.6}
         />
       ))}
-      <g stroke="#8f877b" strokeWidth={0.5} fill="none">
-        {[193, 200.5, 208].map((x) => (
-          <line key={x} x1={x} y1={250.5} x2={x} y2={287} />
-        ))}
-        <line x1={185.5} y1={268.75} x2={213} y2={268.75} />
-        <path d="M 209 266.5 L 213 268.75 L 209 271" />
-        <line x1={187} y1={158} x2={246} y2={158} strokeDasharray="1.5 1.5" />
-        <rect x={188} y={224} width={37} height={26} fill="#f4f2ee" />
-        <rect x={227} y={224} width={27} height={25} strokeDasharray="1.2 1.2" />
-        <rect x={258} y={226.5} width={24} height={18} rx={3} fill="#f4f2ee" />
-        {[
-          [293, 175],
-          [304, 175],
-          [293, 190],
-          [304, 190],
-        ].map(([x, y]) => (
-          <circle key={`${x}-${y}`} cx={x} cy={y} r={4.5} />
-        ))}
-      </g>
-      <g fontSize={5} fill="#6f675c" textAnchor="middle" dominantBaseline="middle">
-        <text x={206.5} y={237}>Ref.</text>
-        <text x={240.5} y={236.5}>DW</text>
-        <text x={216} y={167}>Island</text>
-        <text x={201} y={262.5} fontSize={4.5}>Up</text>
-      </g>
+      {decor(plan.decor)}
       {/* walls */}
       <g fill="#2d2a26">
-        {WALL_RECTS.map((rc, i) => (
+        {(plan.walls ?? []).map((rc, i) => (
           <rect key={i} {...rectProps(rc)} />
         ))}
-        {DIAGONAL_WALLS.map((poly, i) => (
+        {(plan.diagonals ?? []).map((poly, i) => (
           <polygon key={i} points={poly.map((p) => p.join(',')).join(' ')} />
         ))}
       </g>
-      {GLASS_RECTS.map((rc, i) => (
+      {(plan.glass ?? []).map((rc, i) => (
         <g key={i}>
           <rect {...rectProps(rc)} fill="#d6ebf7" stroke="#5f7f94" strokeWidth={0.6} />
           <line x1={rc.x} y1={rc.y + rc.h / 2} x2={rc.x + rc.w} y2={rc.y + rc.h / 2} stroke="#5f7f94" strokeWidth={0.5} />
         </g>
       ))}
-      {RAILING_RECTS.map((rc, i) => (
+      {(plan.railings ?? []).map((rc, i) => (
         <rect key={i} {...rectProps(rc)} fill="#7d7973" />
       ))}
       {/* doors */}
       <g fill="none" stroke="#5e574e">
-        {DOORS.map((d, i) => {
+        {(plan.doors ?? []).map((d, i) => {
           const c = polar(d.hinge, d.radius, d.closed);
           const o = polar(d.hinge, d.radius, d.open);
           const sweep = (d.open - d.closed + 720) % 360 < 180 ? 1 : 0;
@@ -281,16 +233,14 @@ function StaticPlan({ showGrid, showSlabPhotos }: { showGrid: boolean; showSlabP
             </g>
           );
         })}
-        {BIFOLD_LINES.map(([a, b], i) => (
+        {(plan.bifold ?? []).map(([a, b], i) => (
           <line key={i} x1={a[0]} y1={a[1]} x2={b[0]} y2={b[1]} strokeWidth={1.2} />
         ))}
       </g>
-      <rect {...rectProps(BARN_DOOR)} fill="#8b6a4a" />
-      <text x={141} y={100} fontSize={4} fill="#6f675c" transform="rotate(90 141 100)" textAnchor="middle">
-        barn door
-      </text>
+      {plan.barn && <rect {...rectProps(plan.barn)} fill="#8b6a4a" />}
+      {decor(plan.decorOver)}
       {/* room labels */}
-      {ROOMS.filter((rm) => rm.name).map((rm, i) => (
+      {(plan.rooms ?? []).filter((rm) => rm.name).map((rm, i) => (
         <g key={i} textAnchor="middle" fill="#6b6255" pointerEvents="none">
           <text x={rm.label[0]} y={rm.label[1]} fontSize={7.5} fontWeight={600} letterSpacing={0.2}>
             {rm.name}
@@ -302,20 +252,14 @@ function StaticPlan({ showGrid, showSlabPhotos }: { showGrid: boolean; showSlabP
           )}
         </g>
       ))}
-      {/* scale bar + north arrow */}
-      <g transform={`translate(6 ${UNIT_H + 14})`} fontSize={5} fill="#4b463f">
+      {/* scale bar */}
+      <g transform={`translate(${home.x + 30} ${home.y + home.h - 34})`} fontSize={5} fill="#4b463f" pointerEvents="none">
         {[0, 1, 2, 3, 4].map((i) => (
           <rect key={i} x={i * 12} y={0} width={12} height={3} fill={i % 2 ? '#fff' : '#4b463f'} stroke="#4b463f" strokeWidth={0.4} />
         ))}
         <text x={0} y={10}>0</text>
         <text x={60} y={10} textAnchor="middle">
           5 ft
-        </text>
-      </g>
-      <g transform={`translate(${UNIT_W - 4} -50)`} fill="#4b463f">
-        <path d="M 0 -9 L 4 3 L 0 0 L -4 3 Z" />
-        <text y={11} fontSize={6} textAnchor="middle" fontWeight={600}>
-          N
         </text>
       </g>
     </g>
@@ -362,6 +306,7 @@ function Defs() {
 
 export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(props, ref) {
   const {
+    plan,
     items,
     layout,
     selectedId,
@@ -386,10 +331,15 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
   const [rotPreview, setRotPreview] = useState<{ itemId: string; rotation: number } | null>(null);
   const [draft, setDraft] = useState<{ a: Pt; b: Pt } | null>(null);
 
-  const fitView = useCallback((w: number, h: number, bounds: Rect = VIEW_BOUNDS): View => {
+  const full = useMemo(() => viewBounds(plan), [plan]);
+
+  const fitView = useCallback((w: number, h: number, bounds: Rect = full): View => {
     const s = Math.max(0.05, Math.min(w / bounds.w, h / bounds.h));
     return { cx: bounds.x + bounds.w / 2, cy: bounds.y + bounds.h / 2, s };
-  }, []);
+  }, [full]);
+
+  // Refit when a different plan is loaded.
+  useEffect(() => setView(null), [full.x, full.y, full.w, full.h]);
 
   useEffect(() => {
     const el = wrapRef.current!;
@@ -482,7 +432,7 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
     return list;
   }, [layout.placements, dragPos, rotPreview, ghost]);
 
-  const report = useMemo(() => analyzeLayout(effective, items), [effective, items]);
+  const report = useMemo(() => analyzeLayout(effective, items, plan), [effective, items, plan]);
 
   // --- pointer handling ---------------------------------------------------
   const onSvgPointerDown = (e: React.PointerEvent) => {
@@ -634,14 +584,14 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
               stroke={invalid ? '#e5484d' : shade(item.color, isStone ? 0.55 : 0.65)}
               strokeWidth={invalid ? 1.6 : isStone ? 1.05 : 0.7}
             />
-            {settings.showPhotos && item.image && (
+            {settings.showPhotos && hasPhoto(item) && (
               <>
                 <clipPath id={`clip-${p.itemId}`}>
                   <path d={localPath(item)} />
                 </clipPath>
                 <g clipPath={`url(#clip-${p.itemId})`}>
                   <image
-                    href={assetUrl(item.image)}
+                    href={assetUrl(item.image!)}
                     x={-Math.max(item.width, d) / 2}
                     y={-Math.max(item.width, d) / 2}
                     width={Math.max(item.width, d)}
@@ -676,8 +626,8 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
           fontSize={fs}
           textAnchor="middle"
           dominantBaseline="middle"
-          fill={isStone || (settings.showPhotos && item.image) || dark ? '#fff' : '#2a2520'}
-          stroke={isStone || (settings.showPhotos && item.image) ? 'rgba(0,0,0,.72)' : dark ? 'rgba(0,0,0,.35)' : 'rgba(255,255,255,.6)'}
+          fill={isStone || (settings.showPhotos && hasPhoto(item)) || dark ? '#fff' : '#2a2520'}
+          stroke={isStone || (settings.showPhotos && hasPhoto(item)) ? 'rgba(0,0,0,.72)' : dark ? 'rgba(0,0,0,.35)' : 'rgba(255,255,255,.6)'}
           strokeWidth={fs * (isStone ? 0.24 : 0.18)}
           paintOrder="stroke"
           fontWeight={600}
@@ -689,7 +639,7 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
             </tspan>
           ))}
         </text>
-        {item.image && !settings.showPhotos && bounds.w > 14 && (
+        {hasPhoto(item) && !settings.showPhotos && bounds.w > 14 && (
           <g transform={`translate(${badge[0]} ${badge[1]})`} pointerEvents="none" data-export-ignore>
             <circle r={3} fill="#fff" stroke="#6b6255" strokeWidth={0.4} />
             <rect x={-1.6} y={-1.1} width={3.2} height={2.3} rx={0.4} fill="none" stroke="#6b6255" strokeWidth={0.4} />
@@ -762,7 +712,7 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
         width={size.w}
         height={size.h}
         viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
-        data-export-viewbox={`${VIEW_BOUNDS.x} ${VIEW_BOUNDS.y} ${VIEW_BOUNDS.w} ${VIEW_BOUNDS.h}`}
+        data-export-viewbox={`${full.x} ${full.y} ${full.w} ${full.h}`}
         fontFamily="system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
         onPointerDown={onSvgPointerDown}
         onPointerMove={onPointerMove}
@@ -770,11 +720,10 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
         onPointerCancel={onPointerUp}
       >
         <Defs />
-        <StaticPlan showGrid={settings.showGrid} showSlabPhotos={settings.showSlabPhotos} />
-        {settings.showReference && (
+        <StaticPlan plan={plan} showGrid={settings.showGrid} showSlabPhotos={settings.showSlabPhotos} />
+        {settings.showReference && plan.traced && hasPlan(plan) && plan.image && (
           <image
-            {...REFERENCE_IMAGE}
-            href={assetUrl(REFERENCE_IMAGE.href)}
+            {...plan.image}
             opacity={0.5}
             style={{ mixBlendMode: 'multiply' }}
             pointerEvents="none"

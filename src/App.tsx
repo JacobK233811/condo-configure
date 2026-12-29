@@ -3,16 +3,16 @@ import './App.css';
 import { Inspector } from './components/Inspector';
 import { ItemEditor } from './components/ItemEditor';
 import { StorageDialog } from './components/StorageDialog';
+import { PlanDialog } from './components/PlanDialog';
 import { PlanCanvas, type CanvasHandle, type Measure, type Tool, type ViewSettings } from './components/PlanCanvas';
 import { Thumb } from './components/Thumb';
 import { TopBar } from './components/TopBar';
 import { Tray } from './components/Tray';
-import { download, exportSvgPng } from './lib/files';
-import { CONDO_VIEW_BOUNDS, SLABS_VIEW_BOUNDS } from './lib/floorplan';
+import { download, exportSvgPng, hasPhoto } from './lib/files';
+import { EMPTY_PLAN, hasPlan } from './lib/floorplan';
 import { analyzeLayout, normAngle, placedRects, snapPosition } from './lib/geometry';
-import { seedDoc } from './lib/seed';
-import { isDoc, uid, useDocStore } from './lib/store';
-import type { Doc, Item, Layout, Placement, Pt } from './lib/types';
+import { emptyDoc, isDoc, uid, useDocStore } from './lib/store';
+import type { Doc, FloorPlan, Item, Layout, Placement, Pt } from './lib/types';
 import { ago, useSync, type Sync } from './lib/useSync';
 
 const VIEW_KEY = 'condo-configure:view';
@@ -56,6 +56,7 @@ export default function App() {
   const [settings, setSettingsState] = useState<ViewSettings>(loadView);
   const [editor, setEditor] = useState<{ item: Item | null } | null>(null);
   const [storageOpen, setStorageOpen] = useState(false);
+  const [planOpen, setPlanOpen] = useState(false);
   const replaceDoc = useCallback((d: Doc) => apply(() => d), [apply]);
   const sync = useSync(doc, replaceDoc);
   const [measures, setMeasures] = useState<Measure[]>([]);
@@ -71,10 +72,11 @@ export default function App() {
     localStorage.setItem(VIEW_KEY, JSON.stringify(s));
   };
 
+  const plan = doc.plan ?? EMPTY_PLAN;
   const layout = doc.layouts.find((l) => l.id === doc.activeLayoutId) ?? doc.layouts[0];
   const itemsById = useMemo(() => new Map(doc.items.map((i) => [i.id, i])), [doc.items]);
   const placedIds = useMemo(() => new Set(layout.placements.map((p) => p.itemId)), [layout]);
-  const reports = useMemo(() => analyzeLayout(layout.placements, itemsById), [layout, itemsById]);
+  const reports = useMemo(() => analyzeLayout(layout.placements, itemsById, plan), [layout, itemsById, plan]);
   const conflicts = [...reports.values()].filter((r) => r.invalid).length;
   const clearanceWarnings = [...reports.values()].filter((r) => !r.invalid && r.clearanceIssues.length).length;
 
@@ -91,9 +93,10 @@ export default function App() {
       return snapPosition(item, rotation, x, y, {
         grid: free ? null : 3,
         others: free ? [] : placedRects(layout, itemsById, itemId),
+        plan,
       });
     },
-    [itemsById, layout],
+    [itemsById, layout, plan],
   );
 
   const place = useCallback(
@@ -225,6 +228,20 @@ export default function App() {
     if (svg) exportSvgPng(svg, `${layout.name.replace(/[^\w-]+/g, '-').toLowerCase()}.png`);
   };
 
+  // Loads a floor plan. Photos from a setup file fill in pieces that are missing theirs.
+  const loadPlan = (next: FloorPlan, photos: Item[] = []) => {
+    const byId = new Map(photos.map((i) => [i.id, i.image]));
+    apply((d) => ({
+      ...d,
+      plan: next,
+      items: d.items.length
+        ? d.items.map((i) => (!hasPhoto(i) && byId.get(i.id) ? { ...i, image: byId.get(i.id) } : i))
+        : d.items,
+    }));
+    setMeasures([]);
+    setPlanOpen(false);
+  };
+
   // --- tray drag ---
   const onCardPointerDown = (itemId: string, e: React.PointerEvent) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -281,7 +298,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (editor || storageOpen || t.closest('input, textarea, select')) return;
+      if (editor || storageOpen || planOpen || t.closest('input, textarea, select')) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       if (mod && k === 'z') {
@@ -330,7 +347,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editor, storageOpen, press, tool, selectedId, layout, undo, redo, duplicate, rotateTo, removeFromPlan, patchPlacement]);
+  }, [editor, storageOpen, planOpen, press, tool, selectedId, layout, undo, redo, duplicate, rotateTo, removeFromPlan, patchPlacement]);
 
   const selItem = selectedId ? itemsById.get(selectedId) : undefined;
   const selPlacement = selectedId ? layout.placements.find((p) => p.itemId === selectedId) : undefined;
@@ -364,9 +381,12 @@ export default function App() {
         onImportJson={() => importRef.current?.click()}
         saveChip={saveChip(sync)}
         onOpenStorage={() => setStorageOpen(true)}
+        onUploadPlan={() => setPlanOpen(true)}
+        hasSlabs={!!plan.slabs?.length}
+        hasTracedImage={!!(plan.traced && plan.image)}
         onReset={() => {
-          if (confirm('Replace your inventory and layouts with the sample data? Back up first if you want to keep them.')) {
-            apply(() => seedDoc());
+          if (confirm('Remove your floor plan, inventory and layouts? Back up first if you want to keep them.')) {
+            apply(() => emptyDoc());
             setSelectedId(null);
           }
         }}
@@ -377,6 +397,7 @@ export default function App() {
         <div className="plan-area">
           <PlanCanvas
             ref={canvasRef}
+            plan={plan}
             items={itemsById}
             layout={layout}
             selectedId={selectedId}
@@ -401,11 +422,20 @@ export default function App() {
             )}
             {clearanceWarnings > 0 && settings.showClearance && <span className="pill warn">{clearanceWarnings} clearance blocked</span>}
           </div>
-          <div className="plan-jumps" role="group" aria-label="Focus area">
-            <button type="button" onClick={() => canvasRef.current?.fit(CONDO_VIEW_BOUNDS)}>Condo</button>
-            <button type="button" onClick={() => canvasRef.current?.fit(SLABS_VIEW_BOUNDS)}>Slabs</button>
-            <button type="button" onClick={() => canvasRef.current?.fit()}>Fit all</button>
-          </div>
+          {!hasPlan(plan) && (
+            <div className="plan-empty">
+              <strong>Start with your floor plan</strong>
+              <span>Upload a drawing or photo of it, then mark one length so it's to scale. It stays in your browser.</span>
+              <button type="button" className="btn primary" onClick={() => setPlanOpen(true)}>Upload floor plan</button>
+            </div>
+          )}
+          {!!plan.slabs?.length && (
+            <div className="plan-jumps" role="group" aria-label="Focus area">
+              <button type="button" onClick={() => canvasRef.current?.fit(plan.homeBounds)}>Home</button>
+              <button type="button" onClick={() => canvasRef.current?.fit(plan.slabsBounds)}>Slabs</button>
+              <button type="button" onClick={() => canvasRef.current?.fit()}>Fit all</button>
+            </div>
+          )}
           <div className="plan-hints">
             {tool === 'measure'
               ? 'Drag to measure · Shift for a straight line · click a label to remove it'
@@ -450,6 +480,7 @@ export default function App() {
       {(storageOpen || sync.conflict) && (
         <StorageDialog sync={sync} onExportJson={exportJson} onImportJson={() => importRef.current?.click()} onClose={() => setStorageOpen(false)} />
       )}
+      {planOpen && <PlanDialog replacing={hasPlan(plan)} onLoad={loadPlan} onClose={() => setPlanOpen(false)} />}
       {editor && <ItemEditor initial={editor.item} onSave={saveItem} onCancel={() => setEditor(null)} />}
     </div>
   );

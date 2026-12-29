@@ -1,4 +1,4 @@
-import { assetUrl } from '../lib/files';
+import { assetUrl, hasPhoto } from '../lib/files';
 import { itemDepth, type PieceReport } from '../lib/geometry';
 import { CATEGORY_LABEL, STATUS_LABEL, type Item, type Placement, type Status } from '../lib/types';
 import { formatLength } from '../lib/units';
@@ -33,7 +33,7 @@ export function Inspector(p: Props) {
         </button>
       </div>
       <div className="insp-photo">
-        {item.image ? <img src={assetUrl(item.image)} alt={item.name} /> : <Thumb item={item} size={140} />}
+        {hasPhoto(item) ? <img src={assetUrl(item.image!)} alt={item.name} /> : <Thumb item={item} size={140} />}
       </div>
       <div className="insp-tags">
         <span className="tag">{CATEGORY_LABEL[item.category]}</span>
