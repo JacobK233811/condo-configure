@@ -60,15 +60,79 @@ export interface Layout {
   placements: Placement[];
 }
 
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type ObstacleKind = 'counter' | 'island' | 'stairs' | 'railing' | 'pantry';
+
+export interface Door {
+  hinge: Pt;
+  radius: number;
+  /** Angle of the closed leaf, degrees (0 = +x, 90 = +y). */
+  closed: number;
+  /** Angle of the open leaf. */
+  open: number;
+}
+
+export interface SlabDef {
+  id: string;
+  name: string;
+  dims: string;
+  rect: Rect;
+  image: string;
+  label: Pt;
+}
+
+/** A simple extra drawn on the plan (fixtures, captions). */
+export interface Decor {
+  tag: 'rect' | 'ellipse' | 'circle' | 'line' | 'path' | 'text';
+  attrs: Record<string, string | number>;
+  text?: string;
+}
+
+/**
+ * The user's own floor plan. Lengths are inches. An uploaded drawing only needs
+ * `image` and `bounds`; the rest describes a hand-traced plan.
+ */
+export interface FloorPlan {
+  image?: { href: string; x: number; y: number; width: number; height: number };
+  /** True when walls and rooms are drawn, so the image is only an optional overlay. */
+  traced?: boolean;
+  viewBounds?: Rect;
+  homeBounds?: Rect;
+  slabsBounds?: Rect;
+  bounds?: Rect[];
+  walls?: Rect[];
+  diagonals?: Pt[][];
+  glass?: Rect[];
+  railings?: Rect[];
+  slabFrames?: Rect[];
+  obstacles?: { kind: ObstacleKind; rect: Rect; label?: string }[];
+  zones?: { name: string; rect: Rect; pattern: 'closet' | 'tile' | 'laundry' }[];
+  rooms?: { name: string; dims?: string; rect: Rect; floor: 'wood' | 'carpet'; label: Pt }[];
+  doors?: Door[];
+  bifold?: [Pt, Pt][];
+  barn?: Rect;
+  slabs?: SlabDef[];
+  decorUnder?: Decor[];
+  decor?: Decor[];
+  decorOver?: Decor[];
+}
+
 export interface Doc {
   version: 1;
   items: Item[];
   layouts: Layout[];
   activeLayoutId: string;
+  plan?: FloorPlan;
 }
 
 export const STATUS_LABEL: Record<Status, string> = {
-  'in-condo': 'In condo',
+  'in-condo': 'Already here',
   'moving-in': 'Moving in',
   considering: 'Considering',
 };

@@ -1,16 +1,5 @@
-import {
-  DIAGONAL_WALLS,
-  FLOOR_BOUNDS,
-  GLASS_RECTS,
-  OBSTACLES,
-  RAILING_RECTS,
-  SLAB_FRAME_RECTS,
-  WALL_RECTS,
-  ZONES,
-  rectPoly,
-  type Rect,
-} from './floorplan';
-import type { Item, Layout, Placement, Pt } from './types';
+import { rectPoly } from './floorplan';
+import type { FloorPlan, Item, Layout, Placement, Pt, Rect } from './types';
 
 export const EPS = 0.3;
 
@@ -178,39 +167,42 @@ interface Blocker {
   poly: Pt[];
 }
 
-const BLOCKERS: Blocker[] = [
-  ...WALL_RECTS.map((rc) => ({ kind: 'wall' as const, label: 'a wall', poly: rectPoly(rc) })),
-  ...DIAGONAL_WALLS.map((poly) => ({ kind: 'wall' as const, label: 'a wall', poly })),
-  ...GLASS_RECTS.map((rc) => ({ kind: 'wall' as const, label: 'a window', poly: rectPoly(rc) })),
-  ...RAILING_RECTS.map((rc) => ({ kind: 'wall' as const, label: 'the railing', poly: rectPoly(rc) })),
-  ...OBSTACLES.map((o) => ({
-    kind: 'built-in' as const,
-    label: o.kind === 'counter' ? 'a counter' : o.kind === 'island' ? 'the island' : `the ${o.kind}`,
-    poly: rectPoly(o.rect),
-  })),
-  ...ZONES.map((z) => ({
-    kind: 'room' as const,
-    label: z.name === 'P' ? 'the pantry' : `the ${z.name.toLowerCase()}`,
-    poly: rectPoly(z.rect),
-  })),
-];
+function blockersOf(plan: FloorPlan): Blocker[] {
+  return [
+    ...(plan.walls ?? []).map((rc) => ({ kind: 'wall' as const, label: 'a wall', poly: rectPoly(rc) })),
+    ...(plan.diagonals ?? []).map((poly) => ({ kind: 'wall' as const, label: 'a wall', poly })),
+    ...(plan.glass ?? []).map((rc) => ({ kind: 'wall' as const, label: 'a window', poly: rectPoly(rc) })),
+    ...(plan.railings ?? []).map((rc) => ({ kind: 'wall' as const, label: 'the railing', poly: rectPoly(rc) })),
+    ...(plan.obstacles ?? []).map((o) => ({
+      kind: 'built-in' as const,
+      label: o.kind === 'counter' ? 'a counter' : o.kind === 'island' ? 'the island' : `the ${o.kind}`,
+      poly: rectPoly(o.rect),
+    })),
+    ...(plan.zones ?? []).map((z) => ({
+      kind: 'room' as const,
+      label: z.name === 'P' ? 'the pantry' : `the ${z.name.toLowerCase()}`,
+      poly: rectPoly(z.rect),
+    })),
+  ];
+}
 
 /** Axis-aligned rects pieces snap flush against. */
-export const MAGNET_RECTS: Rect[] = [
-  ...WALL_RECTS,
-  ...GLASS_RECTS,
-  ...RAILING_RECTS,
-  ...SLAB_FRAME_RECTS,
-  ...OBSTACLES.map((o) => o.rect),
-  ...ZONES.map((z) => z.rect),
-];
+function magnetRects(plan: FloorPlan): Rect[] {
+  return [
+    ...(plan.walls ?? []),
+    ...(plan.glass ?? []),
+    ...(plan.railings ?? []),
+    ...(plan.slabFrames ?? []),
+    ...(plan.obstacles ?? []).map((o) => o.rect),
+    ...(plan.zones ?? []).map((z) => z.rect),
+  ];
+}
 
-function inBounds(polys: Pt[][]) {
+function inBounds(polys: Pt[][], bounds: Rect[] | undefined) {
+  if (!bounds?.length) return true;
   return polys.every((poly) =>
     poly.every(([x, y]) =>
-      FLOOR_BOUNDS.some(
-        (b) => x >= b.x - EPS && x <= b.x + b.w + EPS && y >= b.y - EPS && y <= b.y + b.h + EPS,
-      ),
+      bounds.some((b) => x >= b.x - EPS && x <= b.x + b.w + EPS && y >= b.y - EPS && y <= b.y + b.h + EPS),
     ),
   );
 }
@@ -223,7 +215,8 @@ export interface PieceReport {
   clearanceIssues: string[];
 }
 
-export function analyzeLayout(placements: Placement[], items: Map<string, Item>) {
+export function analyzeLayout(placements: Placement[], items: Map<string, Item>, plan: FloorPlan) {
+  const blockers = blockersOf(plan);
   const out = new Map<string, PieceReport>();
   const entries = placements
     .map((p) => ({ p, item: items.get(p.itemId) }))
@@ -234,9 +227,9 @@ export function analyzeLayout(placements: Placement[], items: Map<string, Item>)
     const issues: string[] = [];
     const clearanceIssues: string[] = [];
     const isRug = e.item.category === 'rug';
-    if (!inBounds(e.polys)) issues.push('Sits outside the floor');
+    if (!inBounds(e.polys, plan.bounds)) issues.push('Sits outside the floor');
     const hit = new Set<string>();
-    for (const b of BLOCKERS) {
+    for (const b of blockers) {
       if (isRug && b.kind === 'built-in') continue;
       if (polysOverlap(e.polys, [b.poly])) hit.add(b.label);
     }
@@ -246,9 +239,9 @@ export function analyzeLayout(placements: Placement[], items: Map<string, Item>)
       if (polysOverlap(e.polys, o.polys)) issues.push(`Overlaps ${o.item.name}`);
     }
     if (e.clear) {
-      if (!inBounds([e.clear])) clearanceIssues.push('Front clearance extends off the floor');
+      if (!inBounds([e.clear], plan.bounds)) clearanceIssues.push('Front clearance extends off the floor');
       const cHit = new Set<string>();
-      for (const b of BLOCKERS) if (polysOverlap([e.clear], [b.poly])) cHit.add(b.label);
+      for (const b of blockers) if (polysOverlap([e.clear], [b.poly])) cHit.add(b.label);
       for (const o of entries) {
         if (o === e || o.item.category === 'rug') continue;
         if (polysOverlap([e.clear], o.polys)) cHit.add(o.item.name);
@@ -273,7 +266,7 @@ export function snapPosition(
   rotation: number,
   x: number,
   y: number,
-  opts: { grid: number | null; others: Rect[] },
+  opts: { grid: number | null; others: Rect[]; plan: FloorPlan },
 ): [number, number] {
   const bounds = polysBounds(worldPolys(item, { itemId: item.id, x: 0, y: 0, rotation }));
   const hw = bounds.w / 2;
@@ -292,7 +285,7 @@ export function snapPosition(
   const square = normAngle(rotation) % 90 === 0;
   if (opts.grid && square) {
     const M = 4;
-    const rects = [...MAGNET_RECTS, ...opts.others];
+    const rects = [...magnetRects(opts.plan), ...opts.others];
     let bestX = M + 1;
     let dx = 0;
     let bestY = M + 1;

@@ -77,3 +77,8 @@ export function assetUrl(src: string) {
   if (/^(data:|blob:|https?:|\/)/.test(src)) return src;
   return import.meta.env.BASE_URL + src;
 }
+
+/** Only embedded or absolute photos can be shown; older saves may point at files that are no longer bundled. */
+export function hasPhoto(item: { image?: string }) {
+  return !!item.image && /^(data:|blob:|https?:)/.test(item.image);
+}
