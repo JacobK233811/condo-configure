@@ -46,7 +46,7 @@ interface Props {
   layout: Layout;
   selectedId: string | null;
   onSelect(id: string | null): void;
-  snap(itemId: string, rotation: number, x: number, y: number, free: boolean): Pt;
+  snap(itemId: string, rotation: number, x: number, y: number, free: boolean, from?: Pt, throughWalls?: boolean): Pt;
   onMove(itemId: string, x: number, y: number): void;
   onRotate(itemId: string, rotation: number): void;
   tool: Tool;
@@ -145,7 +145,25 @@ function StaticPlan({ plan, showGrid, showSlabPhotos }: { plan: FloorPlan; showG
         />
       ))}
       {plan.image && !plan.traced && (
-        <image href={plan.image.href} x={plan.image.x} y={plan.image.y} width={plan.image.width} height={plan.image.height} preserveAspectRatio="none" />
+        <>
+          {plan.rooms?.length ? (
+            <clipPath id="floor-clip">
+              {plan.rooms.map((rm, i) => (
+                <rect key={i} {...rectProps(rm.rect)} />
+              ))}
+            </clipPath>
+          ) : null}
+          <image
+            href={plan.image.href}
+            x={plan.image.x}
+            y={plan.image.y}
+            width={plan.image.width}
+            height={plan.image.height}
+            preserveAspectRatio="none"
+            clipPath={plan.rooms?.length ? 'url(#floor-clip)' : undefined}
+            style={plan.rooms?.length ? { mixBlendMode: 'multiply' } : undefined}
+          />
+        </>
       )}
       {(plan.slabs ?? []).map((slab) => (
         <g key={slab.id}>
@@ -479,7 +497,7 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
       const p = placementOf(it.itemId);
       if (!p) return;
       const w = toWorld(e.clientX, e.clientY);
-      const [x, y] = snap(it.itemId, p.rotation, w[0] - it.offX, w[1] - it.offY, e.altKey || !settings.snap);
+      const [x, y] = snap(it.itemId, p.rotation, w[0] - it.offX, w[1] - it.offY, e.altKey || !settings.snap, dragPos?.itemId === it.itemId ? [dragPos.x, dragPos.y] : [p.x, p.y], e.altKey);
       setDragPos({ itemId: it.itemId, x, y });
     } else if (it.kind === 'rotate') {
       const p = placementOf(it.itemId);
