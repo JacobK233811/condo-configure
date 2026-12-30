@@ -4,6 +4,10 @@ import { Inspector } from './components/Inspector';
 import { ItemEditor } from './components/ItemEditor';
 import { StorageDialog } from './components/StorageDialog';
 import { PlanDialog } from './components/PlanDialog';
+import { SlabDialog } from './components/SlabDialog';
+import { StonePanel } from './components/StonePanel';
+import { ApprovalSheet } from './components/ApprovalSheet';
+import { addSlab, findSpot, slabUnder } from './lib/stone';
 import { PlanCanvas, type CanvasHandle, type Measure, type Tool, type ViewSettings } from './components/PlanCanvas';
 import { Thumb } from './components/Thumb';
 import { TopBar } from './components/TopBar';
@@ -55,9 +59,11 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>('select');
   const [settings, setSettingsState] = useState<ViewSettings>(loadView);
-  const [editor, setEditor] = useState<{ item: Item | null } | null>(null);
+  const [editor, setEditor] = useState<{ item: Item | null; preset?: Partial<Item> } | null>(null);
   const [storageOpen, setStorageOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
+  const [stoneView, setStoneView] = useState<'panel' | 'slab' | 'sheet' | null>(null);
+  const [stoneNotice, setStoneNotice] = useState<string | null>(null);
   const replaceDoc = useCallback((d: Doc) => apply(() => d), [apply]);
   const sync = useSync(doc, replaceDoc);
   const [measures, setMeasures] = useState<Measure[]>([]);
@@ -92,7 +98,7 @@ export default function App() {
       const item = itemsById.get(itemId);
       if (!item) return [x, y];
       const to = snapPosition(item, rotation, x, y, {
-        grid: free ? null : 3,
+        grid: free || item.category === 'stone' ? null : 3,
         others: free ? [] : placedRects(layout, itemsById, itemId),
         plan,
       });
@@ -135,7 +141,36 @@ export default function App() {
     [updateLayout],
   );
 
+  // Puts each stone piece in the first clean spot on a slab, biggest first.
+  const placeOnSlabs = (ids: string[]) => {
+    let next = layout;
+    const missed: string[] = [];
+    const pieces = ids.flatMap((id) => itemsById.get(id) ?? []).sort((a, b) => b.width * b.depth - a.width * a.depth);
+    for (const item of pieces) {
+      const spot = findSpot(item, next, itemsById, plan);
+      if (spot) next = { ...next, placements: [...next.placements.filter((p) => p.itemId !== item.id), spot] };
+      else missed.push(item.name);
+    }
+    updateLayout(() => next);
+    setStoneNotice(missed.length ? `No room on a slab for: ${missed.join(', ')}. Add a slab or move pieces.` : null);
+  };
+
+  const removeSlab = (id: string) => {
+    const slab = plan.slabs?.find((s) => s.id === id);
+    if (!slab || !confirm(`Remove "${slab.name}"? Pieces on it go back to the tray.`)) return;
+    apply((d) => ({
+      ...d,
+      plan: { ...d.plan, slabs: d.plan?.slabs?.filter((s) => s.id !== id) },
+      layouts: d.layouts.map((l) => ({ ...l, placements: l.placements.filter((p) => slabUnder(plan, p)?.id !== id) })),
+    }));
+  };
+
   const placeInView = (itemId: string) => {
+    if (itemsById.get(itemId)?.category === 'stone' && plan.slabs?.length) {
+      placeOnSlabs([itemId]);
+      setSelectedId(itemId);
+      return;
+    }
     const c = canvasRef.current?.center() ?? [160, 180];
     const [x, y] = snap(itemId, 0, c[0], c[1], !settings.snap);
     place(itemId, x, y, 0);
@@ -239,7 +274,8 @@ export default function App() {
     const byId = new Map(photos.map((i) => [i.id, i.image]));
     apply((d) => ({
       ...d,
-      plan: next,
+      // A new floor plan keeps the slabs already added.
+      plan: next.slabs ? next : { ...next, slabs: d.plan?.slabs, stoneRules: d.plan?.stoneRules },
       items: d.items.length
         ? d.items.map((i) => (!hasPhoto(i) && byId.get(i.id) ? { ...i, image: byId.get(i.id) } : i))
         : d.items,
@@ -316,7 +352,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (editor || storageOpen || planOpen || t.closest('input, textarea, select')) return;
+      if (editor || storageOpen || planOpen || stoneView || t.closest('input, textarea, select')) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       if (mod && k === 'z') {
@@ -369,7 +405,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editor, storageOpen, planOpen, press, tool, selectedId, layout, undo, redo, duplicate, rotateTo, removeFromPlan, patchPlacement, itemsById, plan]);
+  }, [editor, storageOpen, planOpen, stoneView, press, tool, selectedId, layout, undo, redo, duplicate, rotateTo, removeFromPlan, patchPlacement, itemsById, plan]);
 
   const selItem = selectedId ? itemsById.get(selectedId) : undefined;
   const selPlacement = selectedId ? layout.placements.find((p) => p.itemId === selectedId) : undefined;
@@ -404,6 +440,10 @@ export default function App() {
         saveChip={saveChip(sync)}
         onOpenStorage={() => setStorageOpen(true)}
         onUploadPlan={() => setPlanOpen(true)}
+        onOpenStone={() => {
+          setStoneNotice(null);
+          setStoneView('panel');
+        }}
         hasSlabs={!!plan.slabs?.length}
         hasTracedImage={!!(plan.traced && plan.image)}
         onReset={() => {
@@ -444,11 +484,12 @@ export default function App() {
             )}
             {clearanceWarnings > 0 && settings.showClearance && <span className="pill warn">{clearanceWarnings} clearance blocked</span>}
           </div>
-          {!hasPlan(plan) && (
+          {!hasPlan(plan) && !plan.slabs?.length && (
             <div className="plan-empty">
               <strong>Start with your floor plan</strong>
               <span>Upload a drawing or photo of it, then mark one length so it's to scale. It stays in your browser.</span>
               <button type="button" className="btn primary" onClick={() => setPlanOpen(true)}>Upload floor plan</button>
+              <button type="button" className="btn" onClick={() => setStoneView('slab')}>Lay out a stone slab</button>
             </div>
           )}
           {!!plan.slabs?.length && (
@@ -503,7 +544,40 @@ export default function App() {
         <StorageDialog sync={sync} onExportJson={exportJson} onImportJson={() => importRef.current?.click()} onClose={() => setStorageOpen(false)} />
       )}
       {planOpen && <PlanDialog replacing={hasPlan(plan)} onLoad={loadPlan} onClose={() => setPlanOpen(false)} />}
-      {editor && <ItemEditor initial={editor.item} onSave={saveItem} onCancel={() => setEditor(null)} />}
+      {stoneView === 'panel' && !editor && (
+        <StonePanel
+          plan={plan}
+          items={doc.items}
+          layout={layout}
+          reports={reports}
+          notice={stoneNotice}
+          onAddSlab={() => setStoneView('slab')}
+          onRemoveSlab={removeSlab}
+          onAddPiece={() =>
+            setEditor({ item: null, preset: { category: 'stone', status: 'considering', estimated: false, color: '#5d7d8e' } })
+          }
+          onPlace={placeOnSlabs}
+          onSelect={(id) => {
+            setSelectedId(id);
+            setStoneView(null);
+          }}
+          onRules={(stoneRules) => apply((d) => ({ ...d, plan: { ...d.plan, stoneRules } }))}
+          onSheet={() => setStoneView('sheet')}
+          onClose={() => setStoneView(null)}
+        />
+      )}
+      {stoneView === 'slab' && (
+        <SlabDialog
+          defaultName={`Slab ${(plan.slabs?.length ?? 0) + 1}`}
+          onAdd={(name, image, length, width) => {
+            apply((d) => ({ ...d, plan: addSlab(d.plan ?? EMPTY_PLAN, name, image, length, width) }));
+            setStoneView('panel');
+          }}
+          onClose={() => setStoneView('panel')}
+        />
+      )}
+      {stoneView === 'sheet' && <ApprovalSheet plan={plan} items={doc.items} layout={layout} onClose={() => setStoneView('panel')} />}
+      {editor && <ItemEditor initial={editor.item} preset={editor.preset} onSave={saveItem} onCancel={() => setEditor(null)} />}
     </div>
   );
 }
