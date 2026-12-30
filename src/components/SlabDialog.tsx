@@ -34,17 +34,35 @@ export function SlabDialog({ defaultName, onAdd, onClose }: Props) {
     }
   };
 
-  const mark = (e: React.MouseEvent<SVGSVGElement>) => {
+  // Press to drop a corner, or grab one already there. A magnified view shows what's under the finger.
+  const [held, setHeld] = useState<number | null>(null);
+  const photoPoint = (e: React.PointerEvent<SVGSVGElement>) => {
     const m = e.currentTarget.getScreenCTM();
-    if (!img || !m) return;
+    if (!img || !m) return null;
     const q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m.inverse());
-    setPoints((cur) => (cur.length < 4 ? [...cur, [q.x, q.y]] : cur));
+    const clamp = (n: number, max: number) => Math.min(max, Math.max(0, n));
+    return { pt: [clamp(q.x, img.naturalWidth), clamp(q.y, img.naturalHeight)] as Pt, reach: 28 / m.a };
   };
+  const press = (e: React.PointerEvent<SVGSVGElement>) => {
+    const at = photoPoint(e);
+    if (!at) return;
+    const gap = (p: Pt) => Math.hypot(p[0] - at.pt[0], p[1] - at.pt[1]);
+    const near = points.findIndex((p) => gap(p) <= at.reach);
+    if (near < 0 && points.length >= 4) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (near < 0) setPoints([...points, at.pt]);
+    setHeld(near < 0 ? points.length : near);
+  };
+  const drag = (e: React.PointerEvent<SVGSVGElement>) => {
+    const at = held === null ? null : photoPoint(e);
+    if (at) setPoints((cur) => cur.map((p, i) => (i === held ? at.pt : p)));
+  };
+  const release = () => setHeld(null);
 
   const l = parseLength(length);
   const w = parseLength(width);
   const ready = !!img && points.length === 4 && !!l && !!w;
-  const dot = img ? Math.max(img.naturalWidth, img.naturalHeight) / 130 : 0;
+  const dot = img ? Math.max(img.naturalWidth, img.naturalHeight) / 80 : 0;
 
   const add = () => {
     if (!img || !l || !w) return;
@@ -68,13 +86,12 @@ export function SlabDialog({ defaultName, onAdd, onClose }: Props) {
           <input type="file" accept="image/*" aria-label="Slab photo" onChange={(e) => void pick(e.target.files?.[0])} />
           {img && (
             <>
-              <p className="slab-help">
-                Tap the four corners of the slab ({points.length}/4).{' '}
-                {points.length > 0 && (
-                  <button type="button" className="link-btn" onClick={() => setPoints((p) => p.slice(0, -1))}>
-                    Undo last
-                  </button>
-                )}{' '}
+              <p className="slab-help">Tap the four corners of the slab ({points.length}/4). Drag a dot to fine-tune it.</p>
+              {/* Its own row, always there, so the photo doesn't move under your finger between taps. */}
+              <p className="slab-help slab-links">
+                <button type="button" className="link-btn" disabled={!points.length} onClick={() => setPoints((p) => p.slice(0, -1))}>
+                  Undo last
+                </button>
                 <button
                   type="button"
                   className="link-btn"
@@ -86,7 +103,8 @@ export function SlabDialog({ defaultName, onAdd, onClose }: Props) {
                   Photo is already cropped to the slab
                 </button>
               </p>
-              <svg className="plan-scale" viewBox={`0 0 ${img.naturalWidth} ${img.naturalHeight}`} onClick={mark}>
+              <div className="corner-pick">
+              <svg className="plan-scale" viewBox={`0 0 ${img.naturalWidth} ${img.naturalHeight}`} onPointerDown={press} onPointerMove={drag} onPointerUp={release} onPointerCancel={release}>
                 <image href={img.src} width={img.naturalWidth} height={img.naturalHeight} />
                 {points.length === 4 && (
                   <polygon points={orderCorners(points).join(' ')} fill="rgba(214,51,108,.12)" stroke="#d6336c" strokeWidth={dot / 2} />
@@ -95,6 +113,21 @@ export function SlabDialog({ defaultName, onAdd, onClose }: Props) {
                   <circle key={i} cx={p[0]} cy={p[1]} r={dot} fill="#d6336c" />
                 ))}
               </svg>
+              {held !== null && points[held] && (
+                <svg
+                  className={`loupe ${points[held][0] < img.naturalWidth / 2 ? 'right' : ''}`}
+                  viewBox={`${points[held][0] - dot * 8} ${points[held][1] - dot * 8} ${dot * 16} ${dot * 16}`}
+                  aria-hidden
+                >
+                  <image href={img.src} width={img.naturalWidth} height={img.naturalHeight} />
+                  <path
+                    d={`M${points[held][0] - dot * 3} ${points[held][1]}h${dot * 6}M${points[held][0]} ${points[held][1] - dot * 3}v${dot * 6}`}
+                    stroke="#d6336c"
+                    strokeWidth={dot / 4}
+                  />
+                </svg>
+              )}
+              </div>
               <div className="field-row">
                 <label className="field">
                   <span>Length (across the photo)</span>

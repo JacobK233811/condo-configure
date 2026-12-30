@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { assetUrl, hasPhoto } from '../lib/files';
 import { itemDepth, type PieceReport } from '../lib/geometry';
 import { CATEGORY_LABEL, STATUS_LABEL, type Item, type Mount, type Placement, type Status } from '../lib/types';
@@ -24,12 +25,17 @@ interface Props {
 }
 
 export function Inspector(p: Props) {
+  // On a phone the panel is a short bottom sheet until Details is opened.
+  const [open, setOpen] = useState(false);
   const { item, placement, report } = p;
   const d = itemDepth(item);
   return (
-    <aside className="inspector" aria-label="Selected piece">
+    <aside className={`inspector ${open ? 'open' : ''}`} aria-label="Selected piece">
       <div className="insp-head">
         <h3>{item.name}</h3>
+        <button type="button" className="btn small sheet-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Less' : 'Details'}
+        </button>
         <button type="button" className="icon-btn" onClick={p.onClose} aria-label="Close">
           <IconX size={16} />
         </button>
@@ -117,7 +123,7 @@ export function Inspector(p: Props) {
       )}
 
       {placement ? (
-        <div className="insp-section">
+        <div className="insp-section insp-place">
           <div className="insp-label">On the plan</div>
           <div className="insp-row">
             <button type="button" className="btn" onClick={() => p.onRotate(-90)} title="Rotate left (Shift+R)">
@@ -151,7 +157,7 @@ export function Inspector(p: Props) {
           </div>
         </div>
       ) : (
-        <div className="insp-section">
+        <div className="insp-section insp-place">
           <button type="button" className="btn primary wide" onClick={p.onPlace}>
             Place on plan
           </button>
