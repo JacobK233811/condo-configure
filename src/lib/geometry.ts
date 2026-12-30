@@ -325,3 +325,71 @@ export function placedRects(layout: Layout, items: Map<string, Item>, exceptId?:
     })
     .filter((x): x is Rect => !!x);
 }
+
+/** Whether a piece at this spot would cross a wall or built-in, or leave the floor. */
+function blockedTest(item: Item, rotation: number, plan: FloorPlan) {
+  // Rugs lie under built-ins and stone tops sit on them.
+  const rug = item.category === 'rug' || item.category === 'stone';
+  const solid = blockersOf(plan)
+    .filter((b) => b.kind === 'wall' || (b.kind === 'built-in' && !rug))
+    .map((b) => ({ poly: b.poly, box: polysBounds([b.poly]) }));
+  return ([x, y]: Pt) => {
+    const polys = worldPolys(item, { itemId: item.id, x, y, rotation });
+    const a = polysBounds(polys);
+    return (
+      !inBounds(polys, plan.bounds) ||
+      solid.some(
+        ({ poly, box }) =>
+          box.x < a.x + a.w && box.x + box.w > a.x && box.y < a.y + a.h && box.y + box.h > a.y && polysOverlap(polys, [poly]),
+      )
+    );
+  };
+}
+
+export function isBlocked(item: Item, p: Placement, plan: FloorPlan) {
+  return blockedTest(item, p.rotation, plan)([p.x, p.y]);
+}
+
+/**
+ * Where a piece ends up when asked to go to `to`. A free spot is taken as is.
+ * Otherwise it travels from `from` until it meets the wall and slides along it.
+ * Without a clear starting point it takes the nearest free spot.
+ */
+export function stopAtWalls(item: Item, rotation: number, from: Pt | null, to: Pt, plan: FloorPlan): Pt {
+  const blocked = blockedTest(item, rotation, plan);
+  if (!blocked(to)) return to;
+  if (from && !blocked(from)) {
+    const travel = (a: Pt, b: Pt): Pt => {
+      const n = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]));
+      let last = a;
+      for (let i = 1; i <= n; i++) {
+        const q: Pt = [a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n];
+        if (blocked(q)) {
+          // Close the remaining gap so the piece sits flush.
+          let lo = last;
+          let hi = q;
+          for (let k = 0; k < 4; k++) {
+            const mid: Pt = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2];
+            if (blocked(mid)) hi = mid;
+            else lo = mid;
+          }
+          return lo;
+        }
+        last = q;
+      }
+      return last;
+    };
+    let at = travel(from, to);
+    at = travel(at, [to[0], at[1]]);
+    return travel(at, [at[0], to[1]]);
+  }
+  for (let r = 1; r <= 60; r += r < 12 ? 1 : 3) {
+    const steps = Math.max(8, Math.ceil(r));
+    for (let i = 0; i < steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      const q: Pt = [to[0] + r * Math.cos(a), to[1] + r * Math.sin(a)];
+      if (!blocked(q)) return q;
+    }
+  }
+  return from ?? to;
+}
