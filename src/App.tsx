@@ -4,13 +4,17 @@ import { Inspector } from './components/Inspector';
 import { ItemEditor } from './components/ItemEditor';
 import { StorageDialog } from './components/StorageDialog';
 import { PlanDialog } from './components/PlanDialog';
+import { SlabDialog } from './components/SlabDialog';
+import { StonePanel } from './components/StonePanel';
+import { ApprovalSheet } from './components/ApprovalSheet';
+import { addSlab, alignSeams, blocksCut, cutPlacement, findSpot, layOutBoard, slabUnder } from './lib/stone';
 import { PlanCanvas, type CanvasHandle, type Measure, type Tool, type ViewSettings } from './components/PlanCanvas';
 import { Thumb } from './components/Thumb';
 import { TopBar } from './components/TopBar';
 import { Tray } from './components/Tray';
 import { download, exportSvgPng, hasPhoto } from './lib/files';
 import { EMPTY_PLAN, hasPlan } from './lib/floorplan';
-import { analyzeLayout, isBlocked, normAngle, placedRects, snapPosition, stopAtWalls } from './lib/geometry';
+import { analyzeLayout, isBlocked, normAngle, placedRects, polysBounds, snapPosition, stopAtWalls, worldPolys } from './lib/geometry';
 import { tracePlan } from './lib/trace';
 import { emptyDoc, isDoc, uid, useDocStore } from './lib/store';
 import type { Doc, FloorPlan, Item, Layout, Placement, Pt } from './lib/types';
@@ -55,9 +59,11 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>('select');
   const [settings, setSettingsState] = useState<ViewSettings>(loadView);
-  const [editor, setEditor] = useState<{ item: Item | null } | null>(null);
+  const [editor, setEditor] = useState<{ item: Item | null; preset?: Partial<Item> } | null>(null);
   const [storageOpen, setStorageOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
+  const [stoneView, setStoneView] = useState<'panel' | 'slab' | 'sheet' | null>(null);
+  const [stoneNotice, setStoneNotice] = useState<string | null>(null);
   const replaceDoc = useCallback((d: Doc) => apply(() => d), [apply]);
   const sync = useSync(doc, replaceDoc);
   const [measures, setMeasures] = useState<Measure[]>([]);
@@ -91,8 +97,19 @@ export default function App() {
     (itemId: string, rotation: number, x: number, y: number, free: boolean, from: Pt | null = null, throughWalls = false): Pt => {
       const item = itemsById.get(itemId);
       if (!item) return [x, y];
+      if (item.cut) {
+        // Cut pieces snap edge to edge with each other, so veins can be judged at the seam.
+        if (free) return [x, y];
+        const mirror = layout.placements.find((p) => p.itemId === itemId)?.mirror;
+        const cutOnly = { ...layout, placements: layout.placements.filter((p) => itemsById.get(p.itemId)?.cut) };
+        const others = placedRects(cutOnly, itemsById, itemId);
+        const [sx, sy] = snapPosition(item, rotation, x, y, { grid: 0.25, others, plan: { walls: plan.walls } });
+        const box = polysBounds(worldPolys(item, { itemId, x: sx, y: sy, rotation, mirror }));
+        const { dx, dy } = alignSeams(box, others);
+        return [sx + dx, sy + dy];
+      }
       const to = snapPosition(item, rotation, x, y, {
-        grid: free ? null : 3,
+        grid: free || item.category === 'stone' ? null : 3,
         others: free ? [] : placedRects(layout, itemsById, itemId),
         plan,
       });
@@ -105,7 +122,10 @@ export default function App() {
     (itemId: string, x: number, y: number, rotation: number) =>
       updateLayout((l) => ({
         ...l,
-        placements: [...l.placements.filter((p) => p.itemId !== itemId), { itemId, x, y, rotation }],
+        placements: [
+          ...l.placements.filter((p) => p.itemId !== itemId),
+          { itemId, x, y, rotation, mirror: l.placements.find((p) => p.itemId === itemId)?.mirror },
+        ],
       })),
     [updateLayout],
   );
@@ -135,7 +155,88 @@ export default function App() {
     [updateLayout],
   );
 
+  // Puts each stone piece in the first clean spot on a slab, biggest first.
+  const placeOnSlabs = (ids: string[]) => {
+    let next = layout;
+    const missed: string[] = [];
+    const pieces = ids.flatMap((id) => itemsById.get(id) ?? []).sort((a, b) => b.width * b.depth - a.width * a.depth);
+    for (const item of pieces) {
+      const spot = findSpot(item, next, itemsById, plan);
+      if (spot) next = { ...next, placements: [...next.placements.filter((p) => p.itemId !== item.id), spot] };
+      else missed.push(item.name);
+    }
+    updateLayout(() => next);
+    setStoneNotice(missed.length ? `No room on a slab for: ${missed.join(', ')}. Add a slab or move pieces.` : null);
+  };
+
+  const removeSlab = (id: string) => {
+    const slab = plan.slabs?.find((s) => s.id === id);
+    if (!slab || !confirm(`Remove "${slab.name}"? Pieces on it go back to the tray.`)) return;
+    apply((d) => ({
+      ...d,
+      items: d.items.map((i) => (i.cut?.slabId === id ? { ...i, cut: undefined } : i)),
+      plan: { ...d.plan, slabs: d.plan?.slabs?.filter((s) => s.id !== id) },
+      layouts: d.layouts.map((l) => ({ ...l, placements: l.placements.filter((p) => slabUnder(plan, p)?.id !== id) })),
+    }));
+  };
+
+  // Mock cut: every cleanly placed piece keeps its patch of slab and moves to the arrangement area.
+  const cutPieces = () => {
+    const pieces = layout.placements.flatMap((p) => {
+      const item = itemsById.get(p.itemId);
+      const slab = slabUnder(plan, p);
+      if (!item || item.category !== 'stone' || item.cut || !slab || blocksCut(reports.get(item.id)?.issues)) return [];
+      return [{ item, cut: { slabId: slab.id, x: p.x - slab.rect.x, y: p.y - slab.rect.y, rotation: p.rotation } }];
+    });
+    if (!pieces.length) return;
+    const ids = new Set(pieces.map((c) => c.item.id));
+    const { board, spots } = layOutBoard(plan, pieces.map((c) => c.item));
+    const mockId = 'layout-mockup';
+    apply((d) => {
+      const rest = d.layouts.map((l) => ({ ...l, placements: l.placements.filter((p) => !ids.has(p.itemId)) }));
+      const mock = rest.find((l) => l.id === mockId);
+      const furniture = layout.placements.filter((p) => !ids.has(p.itemId) && itemsById.get(p.itemId)?.category !== 'stone');
+      const next = mock
+        ? rest.map((l) => (l.id === mockId ? { ...l, placements: [...l.placements, ...spots] } : l))
+        : [...rest, { id: mockId, name: 'Mock-up', placements: [...furniture, ...spots] }];
+      return {
+        ...d,
+        items: d.items.map((i) => ({ ...i, cut: pieces.find((c) => c.item.id === i.id)?.cut ?? i.cut })),
+        plan: { ...d.plan, board },
+        layouts: next,
+        activeLayoutId: mockId,
+      };
+    });
+    setSelectedId(null);
+    setStoneView(null);
+  };
+
+  const glueBack = () => {
+    const cut = doc.items.filter((i) => i.cut);
+    const back = cut.flatMap((i) => cutPlacement(plan, i) ?? []);
+    const ids = new Set(cut.map((i) => i.id));
+    apply((d) => {
+      // The mock-up tab goes with its pieces, unless furniture is arranged there too.
+      const layouts = d.layouts
+        .map((l) => ({ ...l, placements: l.placements.filter((p) => !ids.has(p.itemId)) }))
+        .filter((l, _, all) => l.id !== 'layout-mockup' || l.placements.length > 0 || all.length === 1);
+      const activeLayoutId = layouts.some((l) => l.id === d.activeLayoutId) ? d.activeLayoutId : layouts[0].id;
+      return {
+        ...d,
+        items: d.items.map((i) => (i.cut ? { ...i, cut: undefined } : i)),
+        plan: { ...d.plan, board: undefined },
+        layouts: layouts.map((l) => (l.id === activeLayoutId ? { ...l, placements: [...l.placements, ...back] } : l)),
+        activeLayoutId,
+      };
+    });
+  };
+
   const placeInView = (itemId: string) => {
+    if (itemsById.get(itemId)?.category === 'stone' && !itemsById.get(itemId)?.cut && plan.slabs?.length) {
+      placeOnSlabs([itemId]);
+      setSelectedId(itemId);
+      return;
+    }
     const c = canvasRef.current?.center() ?? [160, 180];
     const [x, y] = snap(itemId, 0, c[0], c[1], !settings.snap);
     place(itemId, x, y, 0);
@@ -152,7 +253,7 @@ export default function App() {
       const base = src.name.replace(/ \(\d+\)$/, '');
       let n = 2;
       while (doc.items.some((i) => i.name === `${base} (${n})`)) n++;
-      const copy: Item = { ...src, id: uid('item'), name: `${base} (${n})`, createdAt: Date.now() };
+      const copy: Item = { ...src, cut: undefined, id: uid('item'), name: `${base} (${n})`, createdAt: Date.now() };
       const p = layout.placements.find((q) => q.itemId === id);
       const at = p ? stopAtWalls(copy, p.rotation, null, [p.x + 12, p.y + 12], plan) : null;
       apply((d) => ({
@@ -239,7 +340,8 @@ export default function App() {
     const byId = new Map(photos.map((i) => [i.id, i.image]));
     apply((d) => ({
       ...d,
-      plan: next,
+      // A new floor plan keeps the slabs already added.
+      plan: next.slabs ? next : { ...next, slabs: d.plan?.slabs, stoneRules: d.plan?.stoneRules },
       items: d.items.length
         ? d.items.map((i) => (!hasPhoto(i) && byId.get(i.id) ? { ...i, image: byId.get(i.id) } : i))
         : d.items,
@@ -316,7 +418,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (editor || storageOpen || planOpen || t.closest('input, textarea, select')) return;
+      if (editor || storageOpen || planOpen || stoneView || t.closest('input, textarea, select')) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       if (mod && k === 'z') {
@@ -351,6 +453,7 @@ export default function App() {
         return;
       }
       if (!p) return;
+      if (k === 'f' && !mod && itemsById.get(selectedId)?.cut) patchPlacement(selectedId, { mirror: !p.mirror });
       if (k === 'r' && !mod) rotateTo(selectedId, p.rotation + (e.shiftKey ? -90 : 90));
       if (k === 'delete' || k === 'backspace') {
         e.preventDefault();
@@ -369,7 +472,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editor, storageOpen, planOpen, press, tool, selectedId, layout, undo, redo, duplicate, rotateTo, removeFromPlan, patchPlacement, itemsById, plan]);
+  }, [editor, storageOpen, planOpen, stoneView, press, tool, selectedId, layout, undo, redo, duplicate, rotateTo, removeFromPlan, patchPlacement, itemsById, plan]);
 
   const selItem = selectedId ? itemsById.get(selectedId) : undefined;
   const selPlacement = selectedId ? layout.placements.find((p) => p.itemId === selectedId) : undefined;
@@ -404,6 +507,11 @@ export default function App() {
         saveChip={saveChip(sync)}
         onOpenStorage={() => setStorageOpen(true)}
         onUploadPlan={() => setPlanOpen(true)}
+        onUploadSlab={() => setStoneView('slab')}
+        onOpenStone={() => {
+          setStoneNotice(null);
+          setStoneView('panel');
+        }}
         hasSlabs={!!plan.slabs?.length}
         hasTracedImage={!!(plan.traced && plan.image)}
         onReset={() => {
@@ -444,11 +552,12 @@ export default function App() {
             )}
             {clearanceWarnings > 0 && settings.showClearance && <span className="pill warn">{clearanceWarnings} clearance blocked</span>}
           </div>
-          {!hasPlan(plan) && (
+          {!hasPlan(plan) && !plan.slabs?.length && (
             <div className="plan-empty">
-              <strong>Start with your floor plan</strong>
-              <span>Upload a drawing or photo of it, then mark one length so it's to scale. It stays in your browser.</span>
+              <strong>Start with a floor plan or a stone slab</strong>
+              <span>Upload a drawing or photo and give it one real size, so it's to scale. It stays in your browser.</span>
               <button type="button" className="btn primary" onClick={() => setPlanOpen(true)}>Upload floor plan</button>
+              <button type="button" className="btn primary" onClick={() => setStoneView('slab')}>Upload stone slab</button>
             </div>
           )}
           {!!plan.slabs?.length && (
@@ -478,6 +587,7 @@ export default function App() {
             onDuplicate={() => duplicate(selItem.id)}
             onDelete={() => deleteItem(selItem.id)}
             onEdit={() => setEditor({ item: selItem })}
+            onMirror={() => selPlacement && patchPlacement(selItem.id, { mirror: !selPlacement.mirror })}
             onClose={() => setSelectedId(null)}
           />
         )}
@@ -503,7 +613,42 @@ export default function App() {
         <StorageDialog sync={sync} onExportJson={exportJson} onImportJson={() => importRef.current?.click()} onClose={() => setStorageOpen(false)} />
       )}
       {planOpen && <PlanDialog replacing={hasPlan(plan)} onLoad={loadPlan} onClose={() => setPlanOpen(false)} />}
-      {editor && <ItemEditor initial={editor.item} onSave={saveItem} onCancel={() => setEditor(null)} />}
+      {stoneView === 'panel' && !editor && (
+        <StonePanel
+          plan={plan}
+          items={doc.items}
+          layout={layout}
+          reports={reports}
+          notice={stoneNotice}
+          onAddSlab={() => setStoneView('slab')}
+          onRemoveSlab={removeSlab}
+          onAddPiece={() =>
+            setEditor({ item: null, preset: { category: 'stone', status: 'considering', estimated: false, color: '#5d7d8e' } })
+          }
+          onPlace={placeOnSlabs}
+          onCut={cutPieces}
+          onGlueBack={glueBack}
+          onSelect={(id) => {
+            setSelectedId(id);
+            setStoneView(null);
+          }}
+          onRules={(stoneRules) => apply((d) => ({ ...d, plan: { ...d.plan, stoneRules } }))}
+          onSheet={() => setStoneView('sheet')}
+          onClose={() => setStoneView(null)}
+        />
+      )}
+      {stoneView === 'slab' && (
+        <SlabDialog
+          defaultName={`Slab ${(plan.slabs?.length ?? 0) + 1}`}
+          onAdd={(name, image, length, width) => {
+            apply((d) => ({ ...d, plan: addSlab(d.plan ?? EMPTY_PLAN, name, image, length, width) }));
+            setStoneView('panel');
+          }}
+          onClose={() => setStoneView(plan.slabs?.length ? 'panel' : null)}
+        />
+      )}
+      {stoneView === 'sheet' && <ApprovalSheet plan={plan} items={doc.items} layout={layout} onClose={() => setStoneView('panel')} />}
+      {editor && <ItemEditor initial={editor.item} preset={editor.preset} onSave={saveItem} onCancel={() => setEditor(null)} />}
     </div>
   );
 }

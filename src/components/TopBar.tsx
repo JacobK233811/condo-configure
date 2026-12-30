@@ -41,6 +41,8 @@ interface Props {
   onImportJson(): void;
   onReset(): void;
   onUploadPlan(): void;
+  onUploadSlab(): void;
+  onOpenStone(): void;
   hasSlabs: boolean;
   hasTracedImage: boolean;
   saveChip: { tone: 'ok' | 'warn' | 'bad' | 'muted'; label: string; title: string };
@@ -86,6 +88,9 @@ export function TopBar(p: Props) {
         <button type="button" className={`save-chip ${p.saveChip.tone}`} title={p.saveChip.title} onClick={p.onOpenStorage}>
           <span className="dot" />
           {p.saveChip.label}
+        </button>
+        <button type="button" className="btn small stone-btn" onClick={p.onOpenStone}>
+          Stone layout
         </button>
         <div className="seg dark" role="toolbar" aria-label="Tools">
           <button type="button" className={p.tool === 'select' ? 'on' : ''} onClick={() => p.setTool('select')} title="Move (V)">
@@ -134,6 +139,7 @@ export function TopBar(p: Props) {
           {(close) => (
             <div className="menu">
               <button type="button" onClick={() => (p.onUploadPlan(), close())}>Upload floor plan…</button>
+              <button type="button" onClick={() => (p.onUploadSlab(), close())}>Upload stone slab…</button>
               <button type="button" onClick={() => (p.onExportPng(), close())}>
                 <IconDownload size={14} /> Save plan as PNG
               </button>

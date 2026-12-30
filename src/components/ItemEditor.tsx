@@ -21,8 +21,18 @@ const blank = (): Item => ({
   createdAt: Date.now(),
 });
 
-export function ItemEditor({ initial, onSave, onCancel }: { initial: Item | null; onSave(item: Item): void; onCancel(): void }) {
-  const [it, setIt] = useState<Item>(() => initial ?? blank());
+export function ItemEditor({
+  initial,
+  preset,
+  onSave,
+  onCancel,
+}: {
+  initial: Item | null;
+  preset?: Partial<Item>;
+  onSave(item: Item): void;
+  onCancel(): void;
+}) {
+  const [it, setIt] = useState<Item>(() => initial ?? { ...blank(), ...preset });
   const [err, setErr] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const isNew = !initial;
@@ -72,9 +82,9 @@ export function ItemEditor({ initial, onSave, onCancel }: { initial: Item | null
 
   return (
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="modal" role="dialog" aria-modal aria-label={isNew ? 'Add furniture' : 'Edit furniture'}>
+      <div className="modal" role="dialog" aria-modal aria-label={isNew ? 'Add piece' : 'Edit piece'}>
         <div className="modal-head">
-          <h2>{isNew ? 'Add furniture' : `Edit ${initial?.name}`}</h2>
+          <h2>{isNew ? (it.category === 'stone' ? 'Add stone piece' : 'Add furniture') : `Edit ${initial?.name}`}</h2>
           <button type="button" className="icon-btn" onClick={onCancel} aria-label="Close">
             <IconX size={18} />
           </button>

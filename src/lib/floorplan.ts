@@ -13,9 +13,12 @@ export const EMPTY_PLAN: FloorPlan = {};
 
 /** Everything the plan draws, or a default 20' × 15' canvas before one is uploaded. */
 export function viewBounds(plan: FloorPlan): Rect {
-  if (plan.viewBounds) return plan.viewBounds;
-  const rects = [...(plan.bounds ?? [])];
-  if (plan.image) rects.push({ x: plan.image.x, y: plan.image.y, w: plan.image.width, h: plan.image.height });
+  // Room above each slab for its label.
+  const slabs = (plan.slabs ?? []).map(({ rect: r }) => ({ x: r.x, y: r.y - 24, w: r.w, h: r.h + 24 }));
+  if (plan.board) slabs.push(plan.board);
+  if (plan.viewBounds && !slabs.length) return plan.viewBounds;
+  const rects = [...(plan.viewBounds ? [plan.viewBounds] : (plan.bounds ?? [])), ...slabs];
+  if (plan.image && !plan.viewBounds) rects.push({ x: plan.image.x, y: plan.image.y, w: plan.image.width, h: plan.image.height });
   if (!rects.length) return { x: 0, y: 0, w: 240, h: 180 };
   const x = Math.min(...rects.map((r) => r.x));
   const y = Math.min(...rects.map((r) => r.y));

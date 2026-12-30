@@ -18,6 +18,7 @@ interface Props {
   onDuplicate(): void;
   onDelete(): void;
   onEdit(): void;
+  onMirror(): void;
   onClose(): void;
 }
 
@@ -66,6 +67,10 @@ export function Inspector(p: Props) {
         <div className="insp-ok">Fits here</div>
       )}
 
+      {item.cut && (
+        <p className="insp-notes">Cut from the slab, so its size is locked. Use Stone layout, then Glue back, to change it.</p>
+      )}
+      {!item.cut && (
       <div className="insp-section">
         <div className="insp-label">Size</div>
         <div className="insp-grid">
@@ -96,6 +101,7 @@ export function Inspector(p: Props) {
           </button>
         )}
       </div>
+      )}
 
       {placement ? (
         <div className="insp-section">
@@ -117,6 +123,14 @@ export function Inspector(p: Props) {
               °
             </label>
           </div>
+          {item.cut && (
+            <div className="insp-row">
+              <button type="button" className="btn" onClick={p.onMirror} title="Mirror left to right (F)">
+                {placement.mirror ? 'Un-mirror' : 'Mirror'}
+              </button>
+              <small className="muted">A polished piece can't be flipped over. Mirror only previews a book-matched slab.</small>
+            </div>
+          )}
           <div className="insp-row">
             <button type="button" className="btn" onClick={p.onRemove} title="Back to inventory (Delete)">
               <IconReturn size={16} /> Back to inventory
@@ -135,7 +149,7 @@ export function Inspector(p: Props) {
       {item.notes && <p className="insp-notes">{item.notes}</p>}
 
       <div className="insp-actions">
-        <button type="button" className="btn" onClick={p.onEdit}>
+        <button type="button" className="btn" onClick={p.onEdit} disabled={!!item.cut}>
           <IconEdit size={16} /> Edit
         </button>
         <button type="button" className="btn" onClick={p.onDuplicate} title="Duplicate (Ctrl+D)">
