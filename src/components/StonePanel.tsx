@@ -1,6 +1,6 @@
 import { download } from '../lib/files';
 import type { PieceReport } from '../lib/geometry';
-import { cutListCsv, cutRows, rulesOf, sizeText, slabYield, toDxf, type StoneRules } from '../lib/stone';
+import { blocksCut, cutIssues, cutListCsv, cutRows, rulesOf, sizeText, slabYield, toDxf, type StoneRules } from '../lib/stone';
 import type { FloorPlan, Item, Layout } from '../lib/types';
 import { LengthInput } from './Controls';
 import { IconX } from './Icons';
@@ -28,8 +28,11 @@ export function StonePanel(p: Props) {
   const rules = rulesOf(p.plan);
   const slabs = p.plan.slabs ?? [];
   const waiting = rows.filter((r) => !r.slab);
-  const problems = rows.filter((r) => !r.item.cut && r.slab && p.reports.get(r.item.id)?.invalid);
-  const cuttable = rows.filter((r) => !r.item.cut && r.slab && p.reports.get(r.item.id) && !p.reports.get(r.item.id)!.invalid);
+  const byId = new Map(p.items.map((i) => [i.id, i]));
+  const issuesOf = (r: (typeof rows)[number]) =>
+    r.item.cut ? cutIssues(r.item, byId, p.plan) : r.slab ? (p.reports.get(r.item.id)?.issues ?? []) : ['Not on a slab yet'];
+  const problems = rows.filter((r) => r.slab && issuesOf(r).length);
+  const cuttable = rows.filter((r) => !r.item.cut && r.slab && p.reports.get(r.item.id) && !blocksCut(issuesOf(r)));
   const cutCount = rows.filter((r) => r.item.cut).length;
   const stamp = new Date().toISOString().slice(0, 10);
   const ready = slabs.length > 0 && rows.length > 0 && !waiting.length && !problems.length;
@@ -63,20 +66,20 @@ export function StonePanel(p: Props) {
               );
             })}
             <button type="button" className="btn" onClick={p.onAddSlab}>
-              Add slab photo
+              Upload stone slab
             </button>
           </section>
           <section className="st-section">
             <h3>Pieces</h3>
             {rows.map((r) => {
-              const issues = r.item.cut ? [] : r.slab ? p.reports.get(r.item.id)?.issues : ['Not on a slab yet'];
+              const issues = issuesOf(r);
               return (
                 <button key={r.item.id} type="button" className="stone-row piece" onClick={() => p.onSelect(r.item.id)}>
                   <b>{r.n}</b>
                   <span>
                     <strong>{r.item.name}</strong> {sizeText(r.item)}
                     {r.item.cut && ' · cut'}
-                    {!!issues?.length && <em>{issues.join('. ')}</em>}
+                    {!!issues.length && <em>{issues.join('. ')}</em>}
                   </span>
                 </button>
               );
@@ -123,7 +126,7 @@ export function StonePanel(p: Props) {
           </section>
         </div>
         <div className="modal-foot">
-          {!ready && rows.length > 0 && <span className="stone-hold">Place every piece and clear the warnings to export a DXF.</span>}
+          {!ready && rows.length > 0 && <span className="stone-hold">Place every piece and clear the warnings (or lower the cutting rules) to export.</span>}
           <button type="button" className="btn" disabled={!rows.length} onClick={() => download(`cut-list-${stamp}.csv`, new Blob([cutListCsv(rows)], { type: 'text/csv' }))}>
             Cut list (CSV)
           </button>

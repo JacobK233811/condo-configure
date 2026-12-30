@@ -57,9 +57,9 @@ export function SlabDialog({ defaultName, onAdd, onClose }: Props) {
 
   return (
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="modal" role="dialog" aria-label="Add a stone slab">
+      <div className="modal" role="dialog" aria-label="Upload stone slab">
         <div className="modal-head">
-          <h2>Add a stone slab</h2>
+          <h2>Upload stone slab</h2>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
             <IconX size={18} />
           </button>
@@ -74,7 +74,17 @@ export function SlabDialog({ defaultName, onAdd, onClose }: Props) {
                   <button type="button" className="link-btn" onClick={() => setPoints((p) => p.slice(0, -1))}>
                     Undo last
                   </button>
-                )}
+                )}{' '}
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => {
+                    const { naturalWidth: x, naturalHeight: y } = img;
+                    setPoints([[0, 0], [x, 0], [x, y], [0, y]]);
+                  }}
+                >
+                  Photo is already cropped to the slab
+                </button>
               </p>
               <svg className="plan-scale" viewBox={`0 0 ${img.naturalWidth} ${img.naturalHeight}`} onClick={mark}>
                 <image href={img.src} width={img.naturalWidth} height={img.naturalHeight} />
@@ -109,7 +119,7 @@ export function SlabDialog({ defaultName, onAdd, onClose }: Props) {
             Cancel
           </button>
           <button type="button" className="btn primary" disabled={!ready} onClick={add}>
-            Add slab
+            Use this slab
           </button>
         </div>
       </div>

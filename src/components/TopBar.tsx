@@ -41,6 +41,7 @@ interface Props {
   onImportJson(): void;
   onReset(): void;
   onUploadPlan(): void;
+  onUploadSlab(): void;
   onOpenStone(): void;
   hasSlabs: boolean;
   hasTracedImage: boolean;
@@ -138,6 +139,7 @@ export function TopBar(p: Props) {
           {(close) => (
             <div className="menu">
               <button type="button" onClick={() => (p.onUploadPlan(), close())}>Upload floor plan…</button>
+              <button type="button" onClick={() => (p.onUploadSlab(), close())}>Upload stone slab…</button>
               <button type="button" onClick={() => (p.onExportPng(), close())}>
                 <IconDownload size={14} /> Save plan as PNG
               </button>
