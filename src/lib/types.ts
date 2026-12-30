@@ -27,6 +27,9 @@ export interface Cut {
   rotation: number;
 }
 
+/** How a stone piece sits in the 3D view. */
+export type Mount = 'counter' | 'backsplash' | 'waterfall' | 'none';
+
 /** A piece of furniture in the inventory. All lengths are inches. */
 export interface Item {
   id: string;
@@ -54,6 +57,8 @@ export interface Item {
   createdAt: number;
   /** Set once a stone piece has been mock cut; it then carries that patch of the slab. */
   cut?: Cut;
+  /** Stone only; guessed from the name when not set. */
+  mount?: Mount;
 }
 
 /** Where an item sits on a layout. x/y are the item's centre, in inches. */
