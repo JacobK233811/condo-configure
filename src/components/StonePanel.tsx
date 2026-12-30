@@ -15,6 +15,8 @@ interface Props {
   onRemoveSlab(id: string): void;
   onAddPiece(): void;
   onPlace(ids: string[]): void;
+  onCut(): void;
+  onGlueBack(): void;
   onSelect(id: string): void;
   onRules(r: StoneRules): void;
   onSheet(): void;
@@ -26,7 +28,9 @@ export function StonePanel(p: Props) {
   const rules = rulesOf(p.plan);
   const slabs = p.plan.slabs ?? [];
   const waiting = rows.filter((r) => !r.slab);
-  const problems = rows.filter((r) => r.slab && p.reports.get(r.item.id)?.invalid);
+  const problems = rows.filter((r) => !r.item.cut && r.slab && p.reports.get(r.item.id)?.invalid);
+  const cuttable = rows.filter((r) => !r.item.cut && r.slab && p.reports.get(r.item.id) && !p.reports.get(r.item.id)!.invalid);
+  const cutCount = rows.filter((r) => r.item.cut).length;
   const stamp = new Date().toISOString().slice(0, 10);
   const ready = slabs.length > 0 && rows.length > 0 && !waiting.length && !problems.length;
 
@@ -65,12 +69,13 @@ export function StonePanel(p: Props) {
           <section className="st-section">
             <h3>Pieces</h3>
             {rows.map((r) => {
-              const issues = r.slab ? p.reports.get(r.item.id)?.issues : ['Not on a slab yet'];
+              const issues = r.item.cut ? [] : r.slab ? p.reports.get(r.item.id)?.issues : ['Not on a slab yet'];
               return (
                 <button key={r.item.id} type="button" className="stone-row piece" onClick={() => p.onSelect(r.item.id)}>
                   <b>{r.n}</b>
                   <span>
                     <strong>{r.item.name}</strong> {sizeText(r.item)}
+                    {r.item.cut && ' · cut'}
                     {!!issues?.length && <em>{issues.join('. ')}</em>}
                   </span>
                 </button>
@@ -85,6 +90,23 @@ export function StonePanel(p: Props) {
               </button>
             </div>
             {p.notice && <p className="form-error">{p.notice}</p>}
+          </section>
+          <section className="st-section">
+            <h3>Mock cut</h3>
+            <p className="slab-help">
+              Cuts the placed pieces out of the slab photo so you can arrange them as a kitchen and judge veins and seams.
+              Nothing is permanent.
+            </p>
+            <div className="stone-actions">
+              <button type="button" className="btn primary" disabled={!cuttable.length} onClick={p.onCut}>
+                Cut {cuttable.length || ''} {cuttable.length === 1 ? 'piece' : 'pieces'}
+              </button>
+              {cutCount > 0 && (
+                <button type="button" className="btn" onClick={p.onGlueBack}>
+                  Glue {cutCount} back
+                </button>
+              )}
+            </div>
           </section>
           <section className="st-section">
             <h3>Cutting rules</h3>
@@ -108,7 +130,7 @@ export function StonePanel(p: Props) {
           <button type="button" className="btn" disabled={!ready} onClick={() => download(`slab-layout-${stamp}.dxf`, new Blob([toDxf(rows, p.plan)], { type: 'application/dxf' }))}>
             DXF
           </button>
-          <button type="button" className="btn primary" disabled={!ready} onClick={p.onSheet}>
+          <button type="button" className="btn" disabled={!ready} onClick={p.onSheet}>
             Approval sheet
           </button>
         </div>

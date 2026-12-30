@@ -11,6 +11,7 @@ import {
   transformPt,
   worldPolys,
 } from '../lib/geometry';
+import { cutPlacement } from '../lib/stone';
 import type { Decor, FloorPlan, Item, Layout, Placement, Pt } from '../lib/types';
 import { formatDims, formatLength } from '../lib/units';
 import { assetUrl, hasPhoto } from '../lib/files';
@@ -164,6 +165,14 @@ function StaticPlan({ plan, showGrid, showSlabPhotos }: { plan: FloorPlan; showG
             style={plan.rooms?.length ? { mixBlendMode: 'multiply' } : undefined}
           />
         </>
+      )}
+      {plan.board && (
+        <g pointerEvents="none">
+          <rect {...rectProps(plan.board)} rx={6} fill="#f7f4ee" stroke="#b9ae97" strokeWidth={0.6} />
+          <text x={plan.board.x + 12} y={plan.board.y + 14} fontSize={8} fontWeight={700} fill="#2d2a26">
+            Kitchen mock-up
+          </text>
+        </g>
       )}
       {(plan.slabs ?? []).map((slab) => (
         <g key={slab.id}>
@@ -345,6 +354,7 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
   const wrapRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
+  const sizeRef = useRef<{ w: number; h: number } | null>(null);
   const [view, setView] = useState<View | null>(null);
   const inter = useRef<Interaction | null>(null);
   const [dragPos, setDragPos] = useState<{ itemId: string; x: number; y: number } | null>(null);
@@ -359,7 +369,10 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
   }, [full]);
 
   // Refit when a different plan is loaded.
-  useEffect(() => setView(null), [full.x, full.y, full.w, full.h]);
+  useEffect(() => {
+    const el = sizeRef.current;
+    setView(el ? fitView(el.w, el.h) : null);
+  }, [full.x, full.y, full.w, full.h]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const el = wrapRef.current!;
@@ -367,8 +380,14 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
       const w = el.clientWidth;
       const h = el.clientHeight;
       if (!w || !h) return;
+      const prev = sizeRef.current;
+      sizeRef.current = { w, h };
       setSize({ w, h });
-      setView((v) => v ?? fitView(w, h));
+      // Picking up a piece opens the side panel. Hold the drawing still so the piece doesn't jump from the pointer.
+      const held = inter.current?.kind === 'move';
+      setView((v) =>
+        !v ? fitView(w, h) : held && prev ? { ...v, cx: v.cx + (w - prev.w) / (2 * v.s), cy: v.cy + (h - prev.h) / (2 * v.s) } : v,
+      );
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -554,6 +573,7 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
     const bounds = polysBounds(polys);
     const isRug = item.category === 'rug';
     const isStone = item.category === 'stone';
+    const from = item.cut && plan.slabs?.find((s) => s.id === item.cut!.slabId);
     const clear = localClearanceRect(item);
     const dark = luminance(item.color) < 0.55;
     const fs = Math.max(3, Math.min(7, Math.min(bounds.h * 0.3, bounds.w * 0.22)));
@@ -565,7 +585,7 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
     const top = transformPt([0, -d / 2], p);
     return (
       <g key={p.itemId}>
-        {lifted && (
+        {lifted && !from && (
           <g pointerEvents="none">
             {polys.map((poly, i) => (
               <polygon
@@ -591,11 +611,12 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
               pointerEvents="none"
             />
           )}
+          <g transform={p.mirror ? 'scale(-1 1)' : undefined}>
           <g
             onPointerDown={(e) => onPiecePointerDown(e, p)}
             style={{ cursor: tool === 'select' ? (lifted ? 'grabbing' : 'grab') : undefined }}
-            filter={isRug || (isStone && !lifted) ? undefined : lifted ? 'url(#lift)' : 'url(#drop)'}
-            transform={lifted && !rotPreview ? 'translate(0 -2.5) scale(1.03)' : undefined}
+            filter={from || isRug || (isStone && !lifted) ? undefined : lifted ? 'url(#lift)' : 'url(#drop)'}
+            transform={lifted && !rotPreview && !from ? 'translate(0 -2.5) scale(1.03)' : undefined}
           >
             <path
               d={localPath(item)}
@@ -604,6 +625,23 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
               stroke={invalid ? '#e5484d' : shade(item.color, isStone ? 0.55 : 0.65)}
               strokeWidth={invalid ? 1.6 : isStone ? 1.05 : 0.7}
             />
+            {from && item.cut && (
+              <>
+                <clipPath id={`cut-${p.itemId}`}>
+                  <path d={localPath(item)} />
+                </clipPath>
+                <g clipPath={`url(#cut-${p.itemId})`}>
+                  <image
+                    href={from.image}
+                    width={from.rect.w}
+                    height={from.rect.h}
+                    preserveAspectRatio="none"
+                    transform={`rotate(${-item.cut.rotation}) translate(${-item.cut.x} ${-item.cut.y})`}
+                  />
+                </g>
+                <path d={localPath(item)} fill="none" stroke={invalid ? '#e5484d' : '#2b2620'} strokeWidth={invalid ? 1.6 : 0.35} />
+              </>
+            )}
             {settings.showPhotos && hasPhoto(item) && (
               <>
                 <clipPath id={`clip-${p.itemId}`}>
@@ -634,12 +672,14 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
                 strokeWidth={1}
               />
             )}
-            {invalid && <path d={localPath(item)} fill="#e5484d" fillOpacity={0.3} />}
+            {invalid && <path d={localPath(item)} fill="#e5484d" fillOpacity={from ? 0.2 : 0.3} />}
             {selected && !lifted && (
               <path d={localPath(item)} fill="none" stroke="#2f80ed" strokeWidth={1.4} data-export-ignore />
             )}
           </g>
+          </g>
         </g>
+        {(!from || selected || lifted) && (
         <text
           x={p.x}
           y={p.y - ((textLines.length - 1) * fs * 1.15) / 2}
@@ -659,6 +699,7 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
             </tspan>
           ))}
         </text>
+        )}
         {hasPhoto(item) && !settings.showPhotos && bounds.w > 14 && (
           <g transform={`translate(${badge[0]} ${badge[1]})`} pointerEvents="none" data-export-ignore>
             <circle r={3} fill="#fff" stroke="#6b6255" strokeWidth={0.4} />
@@ -750,6 +791,15 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
             data-export-ignore
           />
         )}
+        {[...items.values()].map((item, n) => {
+          const at = cutPlacement(plan, item);
+          if (!at) return null;
+          return (
+            <g key={`hole-${n}`} transform={`translate(${at.x} ${at.y}) rotate(${at.rotation})`} pointerEvents="none">
+              <path d={localPath(item)} fill="#1c2633" fillOpacity={0.6} stroke="#fff" strokeWidth={0.5} strokeDasharray="2 1.5" />
+            </g>
+          );
+        })}
         {ordered.map(renderPiece)}
         {measures.map((m) => renderMeasure(m, m.id))}
         {draft && renderMeasure(draft)}
