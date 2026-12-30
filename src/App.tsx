@@ -7,14 +7,14 @@ import { PlanDialog } from './components/PlanDialog';
 import { SlabDialog } from './components/SlabDialog';
 import { StonePanel } from './components/StonePanel';
 import { ApprovalSheet } from './components/ApprovalSheet';
-import { addSlab, findSpot, slabUnder } from './lib/stone';
+import { addSlab, alignSeams, cutPlacement, findSpot, layOutBoard, slabUnder } from './lib/stone';
 import { PlanCanvas, type CanvasHandle, type Measure, type Tool, type ViewSettings } from './components/PlanCanvas';
 import { Thumb } from './components/Thumb';
 import { TopBar } from './components/TopBar';
 import { Tray } from './components/Tray';
 import { download, exportSvgPng, hasPhoto } from './lib/files';
 import { EMPTY_PLAN, hasPlan } from './lib/floorplan';
-import { analyzeLayout, isBlocked, normAngle, placedRects, snapPosition, stopAtWalls } from './lib/geometry';
+import { analyzeLayout, isBlocked, normAngle, placedRects, polysBounds, snapPosition, stopAtWalls, worldPolys } from './lib/geometry';
 import { tracePlan } from './lib/trace';
 import { emptyDoc, isDoc, uid, useDocStore } from './lib/store';
 import type { Doc, FloorPlan, Item, Layout, Placement, Pt } from './lib/types';
@@ -97,6 +97,17 @@ export default function App() {
     (itemId: string, rotation: number, x: number, y: number, free: boolean, from: Pt | null = null, throughWalls = false): Pt => {
       const item = itemsById.get(itemId);
       if (!item) return [x, y];
+      if (item.cut) {
+        // Cut pieces snap edge to edge with each other, so veins can be judged at the seam.
+        if (free) return [x, y];
+        const mirror = layout.placements.find((p) => p.itemId === itemId)?.mirror;
+        const cutOnly = { ...layout, placements: layout.placements.filter((p) => itemsById.get(p.itemId)?.cut) };
+        const others = placedRects(cutOnly, itemsById, itemId);
+        const [sx, sy] = snapPosition(item, rotation, x, y, { grid: 0.25, others, plan: { walls: plan.walls } });
+        const box = polysBounds(worldPolys(item, { itemId, x: sx, y: sy, rotation, mirror }));
+        const { dx, dy } = alignSeams(box, others);
+        return [sx + dx, sy + dy];
+      }
       const to = snapPosition(item, rotation, x, y, {
         grid: free || item.category === 'stone' ? null : 3,
         others: free ? [] : placedRects(layout, itemsById, itemId),
@@ -111,7 +122,10 @@ export default function App() {
     (itemId: string, x: number, y: number, rotation: number) =>
       updateLayout((l) => ({
         ...l,
-        placements: [...l.placements.filter((p) => p.itemId !== itemId), { itemId, x, y, rotation }],
+        placements: [
+          ...l.placements.filter((p) => p.itemId !== itemId),
+          { itemId, x, y, rotation, mirror: l.placements.find((p) => p.itemId === itemId)?.mirror },
+        ],
       })),
     [updateLayout],
   );
@@ -160,13 +174,65 @@ export default function App() {
     if (!slab || !confirm(`Remove "${slab.name}"? Pieces on it go back to the tray.`)) return;
     apply((d) => ({
       ...d,
+      items: d.items.map((i) => (i.cut?.slabId === id ? { ...i, cut: undefined } : i)),
       plan: { ...d.plan, slabs: d.plan?.slabs?.filter((s) => s.id !== id) },
       layouts: d.layouts.map((l) => ({ ...l, placements: l.placements.filter((p) => slabUnder(plan, p)?.id !== id) })),
     }));
   };
 
+  // Mock cut: every cleanly placed piece keeps its patch of slab and moves to the arrangement area.
+  const cutPieces = () => {
+    const pieces = layout.placements.flatMap((p) => {
+      const item = itemsById.get(p.itemId);
+      const slab = slabUnder(plan, p);
+      if (!item || item.category !== 'stone' || item.cut || !slab || reports.get(item.id)?.invalid) return [];
+      return [{ item, cut: { slabId: slab.id, x: p.x - slab.rect.x, y: p.y - slab.rect.y, rotation: p.rotation } }];
+    });
+    if (!pieces.length) return;
+    const ids = new Set(pieces.map((c) => c.item.id));
+    const { board, spots } = layOutBoard(plan, pieces.map((c) => c.item));
+    const mockId = 'layout-mockup';
+    apply((d) => {
+      const rest = d.layouts.map((l) => ({ ...l, placements: l.placements.filter((p) => !ids.has(p.itemId)) }));
+      const mock = rest.find((l) => l.id === mockId);
+      const furniture = layout.placements.filter((p) => !ids.has(p.itemId) && itemsById.get(p.itemId)?.category !== 'stone');
+      const next = mock
+        ? rest.map((l) => (l.id === mockId ? { ...l, placements: [...l.placements, ...spots] } : l))
+        : [...rest, { id: mockId, name: 'Mock-up', placements: [...furniture, ...spots] }];
+      return {
+        ...d,
+        items: d.items.map((i) => ({ ...i, cut: pieces.find((c) => c.item.id === i.id)?.cut ?? i.cut })),
+        plan: { ...d.plan, board },
+        layouts: next,
+        activeLayoutId: mockId,
+      };
+    });
+    setSelectedId(null);
+    setStoneView(null);
+  };
+
+  const glueBack = () => {
+    const cut = doc.items.filter((i) => i.cut);
+    const back = cut.flatMap((i) => cutPlacement(plan, i) ?? []);
+    const ids = new Set(cut.map((i) => i.id));
+    apply((d) => {
+      // The mock-up tab goes with its pieces, unless furniture is arranged there too.
+      const layouts = d.layouts
+        .map((l) => ({ ...l, placements: l.placements.filter((p) => !ids.has(p.itemId)) }))
+        .filter((l, _, all) => l.id !== 'layout-mockup' || l.placements.length > 0 || all.length === 1);
+      const activeLayoutId = layouts.some((l) => l.id === d.activeLayoutId) ? d.activeLayoutId : layouts[0].id;
+      return {
+        ...d,
+        items: d.items.map((i) => (i.cut ? { ...i, cut: undefined } : i)),
+        plan: { ...d.plan, board: undefined },
+        layouts: layouts.map((l) => (l.id === activeLayoutId ? { ...l, placements: [...l.placements, ...back] } : l)),
+        activeLayoutId,
+      };
+    });
+  };
+
   const placeInView = (itemId: string) => {
-    if (itemsById.get(itemId)?.category === 'stone' && plan.slabs?.length) {
+    if (itemsById.get(itemId)?.category === 'stone' && !itemsById.get(itemId)?.cut && plan.slabs?.length) {
       placeOnSlabs([itemId]);
       setSelectedId(itemId);
       return;
@@ -187,7 +253,7 @@ export default function App() {
       const base = src.name.replace(/ \(\d+\)$/, '');
       let n = 2;
       while (doc.items.some((i) => i.name === `${base} (${n})`)) n++;
-      const copy: Item = { ...src, id: uid('item'), name: `${base} (${n})`, createdAt: Date.now() };
+      const copy: Item = { ...src, cut: undefined, id: uid('item'), name: `${base} (${n})`, createdAt: Date.now() };
       const p = layout.placements.find((q) => q.itemId === id);
       const at = p ? stopAtWalls(copy, p.rotation, null, [p.x + 12, p.y + 12], plan) : null;
       apply((d) => ({
@@ -387,6 +453,7 @@ export default function App() {
         return;
       }
       if (!p) return;
+      if (k === 'f' && !mod && itemsById.get(selectedId)?.cut) patchPlacement(selectedId, { mirror: !p.mirror });
       if (k === 'r' && !mod) rotateTo(selectedId, p.rotation + (e.shiftKey ? -90 : 90));
       if (k === 'delete' || k === 'backspace') {
         e.preventDefault();
@@ -519,6 +586,7 @@ export default function App() {
             onDuplicate={() => duplicate(selItem.id)}
             onDelete={() => deleteItem(selItem.id)}
             onEdit={() => setEditor({ item: selItem })}
+            onMirror={() => selPlacement && patchPlacement(selItem.id, { mirror: !selPlacement.mirror })}
             onClose={() => setSelectedId(null)}
           />
         )}
@@ -557,6 +625,8 @@ export default function App() {
             setEditor({ item: null, preset: { category: 'stone', status: 'considering', estimated: false, color: '#5d7d8e' } })
           }
           onPlace={placeOnSlabs}
+          onCut={cutPieces}
+          onGlueBack={glueBack}
           onSelect={(id) => {
             setSelectedId(id);
             setStoneView(null);
