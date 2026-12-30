@@ -2,9 +2,9 @@
 
 Drag-and-drop furniture planner that works on your own floor plan, drawn to scale in inches.
 
-- **Your floor plan**: upload a PNG or JPG, click both ends of a length you know and type it. The image stays in your browser. Walls aren't detected from an uploaded drawing, so fit checks cover the plan's edges and other pieces.
+- **Your floor plan**: upload a PNG or JPG, click both ends of a length you know and type it. The image stays in your browser. Walls, windows and counters are picked up from the drawing automatically. This works best on a clean, straight plan with dark walls.
 - **Inventory tray**: every piece you've entered, with optional photo, size, status (in condo / moving in / considering) and an "estimated" flag. Add pieces by hand or start from a catalog of common sizes.
-- **Plan**: drag cards onto the plan; pieces snap to a 3" grid and to walls/other furniture (hold Alt to move freely). Press R or use the handle to rotate. Red = overlapping another piece or leaving the plan; amber = front clearance blocked.
+- **Plan**: drag cards onto the plan; pieces snap to a 3" grid and to walls/other furniture and stop at walls (hold Alt to move freely, through walls). Press R or use the handle to rotate. Red = overlapping another piece or leaving the plan; amber = front clearance blocked.
 - **Layouts**: keep several named layouts of the same inventory. Undo/redo, tape measure, PNG export, JSON backup/restore.
 
 ## Saving

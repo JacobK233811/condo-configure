@@ -10,7 +10,8 @@ import { TopBar } from './components/TopBar';
 import { Tray } from './components/Tray';
 import { download, exportSvgPng, hasPhoto } from './lib/files';
 import { EMPTY_PLAN, hasPlan } from './lib/floorplan';
-import { analyzeLayout, normAngle, placedRects, snapPosition } from './lib/geometry';
+import { analyzeLayout, isBlocked, normAngle, placedRects, snapPosition, stopAtWalls } from './lib/geometry';
+import { tracePlan } from './lib/trace';
 import { emptyDoc, isDoc, uid, useDocStore } from './lib/store';
 import type { Doc, FloorPlan, Item, Layout, Placement, Pt } from './lib/types';
 import { ago, useSync, type Sync } from './lib/useSync';
@@ -87,14 +88,15 @@ export default function App() {
   );
 
   const snap = useCallback(
-    (itemId: string, rotation: number, x: number, y: number, free: boolean): Pt => {
+    (itemId: string, rotation: number, x: number, y: number, free: boolean, from: Pt | null = null, throughWalls = false): Pt => {
       const item = itemsById.get(itemId);
       if (!item) return [x, y];
-      return snapPosition(item, rotation, x, y, {
+      const to = snapPosition(item, rotation, x, y, {
         grid: free ? null : 3,
         others: free ? [] : placedRects(layout, itemsById, itemId),
         plan,
       });
+      return throughWalls ? to : stopAtWalls(item, rotation, from, to, plan);
     },
     [itemsById, layout, plan],
   );
@@ -119,10 +121,13 @@ export default function App() {
       const p = layout.placements.find((q) => q.itemId === itemId);
       if (!p) return;
       const r = normAngle(rotation);
-      const [x, y] = settings.snap && r % 90 === 0 ? snap(itemId, r, p.x, p.y, false) : [p.x, p.y];
+      const [x, y] = snap(itemId, r, p.x, p.y, !(settings.snap && r % 90 === 0));
+      // A turn that only fits by going through a wall doesn't happen.
+      const item = itemsById.get(itemId);
+      if (item && isBlocked(item, { itemId, x, y, rotation: r }, plan) && !isBlocked(item, p, plan)) return;
       patchPlacement(itemId, { rotation: r, x, y });
     },
-    [layout, settings.snap, snap, patchPlacement],
+    [layout, settings.snap, snap, patchPlacement, itemsById, plan],
   );
 
   const removeFromPlan = useCallback(
@@ -149,18 +154,19 @@ export default function App() {
       while (doc.items.some((i) => i.name === `${base} (${n})`)) n++;
       const copy: Item = { ...src, id: uid('item'), name: `${base} (${n})`, createdAt: Date.now() };
       const p = layout.placements.find((q) => q.itemId === id);
+      const at = p ? stopAtWalls(copy, p.rotation, null, [p.x + 12, p.y + 12], plan) : null;
       apply((d) => ({
         ...d,
         items: [...d.items, copy],
         layouts: p
           ? d.layouts.map((l) =>
-              l.id === d.activeLayoutId ? { ...l, placements: [...l.placements, { ...p, itemId: copy.id, x: p.x + 12, y: p.y + 12 }] } : l,
+              l.id === d.activeLayoutId ? { ...l, placements: [...l.placements, { ...p, itemId: copy.id, x: at![0], y: at![1] }] } : l,
             )
           : d.layouts,
       }));
       setSelectedId(copy.id);
     },
-    [itemsById, doc.items, layout, apply],
+    [itemsById, doc.items, layout, apply, plan],
   );
 
   const deleteItem = (id: string) => {
@@ -242,6 +248,17 @@ export default function App() {
     setPlanOpen(false);
   };
 
+  // Find the walls in an uploaded drawing, including ones saved before this existed.
+  const tracing = useRef<string | null>(null);
+  const href = plan.image && !plan.traced && !plan.detected && !plan.walls ? plan.image.href : null;
+  useEffect(() => {
+    if (!href || tracing.current === href) return;
+    tracing.current = href;
+    tracePlan(plan)
+      .then((next) => apply((d) => (d.plan?.image?.href === href ? { ...d, plan: next } : d)))
+      .catch(() => alert("Couldn't find the walls in that drawing. Pieces won't stop at them."));
+  }, [href, plan, apply]);
+
   // --- tray drag ---
   const onCardPointerDown = (itemId: string, e: React.PointerEvent) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -264,7 +281,8 @@ export default function App() {
       setPress({ ...press, active, x: e.clientX, y: e.clientY });
       const w = canvasRef.current?.clientToWorld(e.clientX, e.clientY);
       if (w) {
-        const [x, y] = snap(press.itemId, ghostRot, w[0], w[1], e.altKey || !settings.snap);
+        const from: Pt | null = ghost ? [ghost.x, ghost.y] : null;
+        const [x, y] = snap(press.itemId, ghostRot, w[0], w[1], e.altKey || !settings.snap, from, e.altKey);
         setGhost({ itemId: press.itemId, x, y, rotation: ghostRot });
       } else setGhost(null);
     };
@@ -342,12 +360,16 @@ export default function App() {
       const nudge: Record<string, Pt> = { arrowleft: [-step, 0], arrowright: [step, 0], arrowup: [0, -step], arrowdown: [0, step] };
       if (nudge[k]) {
         e.preventDefault();
-        patchPlacement(selectedId, { x: p.x + nudge[k][0], y: p.y + nudge[k][1] });
+        const item = itemsById.get(selectedId);
+        if (!item) return;
+        const to: Pt = [p.x + nudge[k][0], p.y + nudge[k][1]];
+        const [x, y] = e.altKey ? to : stopAtWalls(item, p.rotation, [p.x, p.y], to, plan);
+        patchPlacement(selectedId, { x, y });
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editor, storageOpen, planOpen, press, tool, selectedId, layout, undo, redo, duplicate, rotateTo, removeFromPlan, patchPlacement]);
+  }, [editor, storageOpen, planOpen, press, tool, selectedId, layout, undo, redo, duplicate, rotateTo, removeFromPlan, patchPlacement, itemsById, plan]);
 
   const selItem = selectedId ? itemsById.get(selectedId) : undefined;
   const selPlacement = selectedId ? layout.placements.find((p) => p.itemId === selectedId) : undefined;

@@ -102,6 +102,8 @@ export interface FloorPlan {
   image?: { href: string; x: number; y: number; width: number; height: number };
   /** True when walls and rooms are drawn, so the image is only an optional overlay. */
   traced?: boolean;
+  /** True once walls have been looked for in an uploaded drawing. */
+  detected?: boolean;
   viewBounds?: Rect;
   homeBounds?: Rect;
   slabsBounds?: Rect;
