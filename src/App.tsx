@@ -7,6 +7,9 @@ import { PlanDialog } from './components/PlanDialog';
 import { SlabDialog } from './components/SlabDialog';
 import { StonePanel } from './components/StonePanel';
 import { ApprovalSheet } from './components/ApprovalSheet';
+import { AccountDialog } from './components/AccountDialog';
+import { ServerSheet } from './components/ServerSheet';
+import { cloudEnabled, serverExport, signedInAs, type JobRef } from './lib/cloud';
 import { addSlab, alignSeams, blocksCut, cutPlacement, findSpot, layOutBoard, slabUnder } from './lib/stone';
 import { PlanCanvas, type CanvasHandle, type Measure, type Tool, type ViewSettings } from './components/PlanCanvas';
 import { Thumb } from './components/Thumb';
@@ -61,6 +64,8 @@ export default function App() {
   const { doc, apply, undo, redo, canUndo, canRedo, saveError } = useDocStore();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>('select');
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [job, setJob] = useState<JobRef | null>(null);
   const [settings, setSettingsState] = useState<ViewSettings>(loadView);
   const [editor, setEditor] = useState<{ item: Item | null; preset?: Partial<Item> } | null>(null);
   const [storageOpen, setStorageOpen] = useState(false);
@@ -335,6 +340,14 @@ export default function App() {
       alert('That file is not a Condo Configure backup.');
     }
   };
+  const serverDxf = async () => {
+    if (!signedInAs()) return setAccountOpen(true);
+    try {
+      download(`slab-layout-${new Date().toISOString().slice(0, 10)}.dxf`, new Blob([await serverExport('dxf', doc)], { type: 'application/dxf' }));
+    } catch (e) {
+      alert(e instanceof Error ? e.message : 'Could not export.');
+    }
+  };
   const exportPng = () => {
     const svg = canvasRef.current?.svg();
     if (svg) exportSvgPng(svg, `${layout.name.replace(/[^\w-]+/g, '-').toLowerCase()}.png`);
@@ -510,6 +523,7 @@ export default function App() {
         onClearMeasures={() => setMeasures([])}
         onExportPng={exportPng}
         onExportJson={exportJson}
+        onAccount={cloudEnabled ? () => setAccountOpen(true) : undefined}
         onImportJson={() => importRef.current?.click()}
         saveChip={saveChip(sync)}
         onOpenStorage={() => setStorageOpen(true)}
@@ -663,7 +677,8 @@ export default function App() {
             setStoneView(null);
           }}
           onRules={(stoneRules) => apply((d) => ({ ...d, plan: { ...d.plan, stoneRules } }))}
-          onSheet={() => setStoneView('sheet')}
+          onSheet={() => (cloudEnabled && !signedInAs() ? setAccountOpen(true) : setStoneView('sheet'))}
+          onServerDxf={cloudEnabled ? () => void serverDxf() : undefined}
           onClose={() => setStoneView(null)}
         />
       )}
@@ -677,7 +692,24 @@ export default function App() {
           onClose={() => setStoneView(plan.slabs?.length ? 'panel' : null)}
         />
       )}
-      {stoneView === 'sheet' && <ApprovalSheet plan={plan} items={doc.items} layout={layout} onClose={() => setStoneView('panel')} />}
+      {stoneView === 'sheet' &&
+        (cloudEnabled ? (
+          <ServerSheet doc={doc} onClose={() => setStoneView('panel')} />
+        ) : (
+          <ApprovalSheet plan={plan} items={doc.items} layout={layout} onClose={() => setStoneView('panel')} />
+        ))}
+      {accountOpen && (
+        <AccountDialog
+          doc={doc}
+          job={job}
+          onJob={setJob}
+          onOpenDoc={(d) => {
+            apply(() => d);
+            setSelectedId(null);
+          }}
+          onClose={() => setAccountOpen(false)}
+        />
+      )}
       {editor && <ItemEditor initial={editor.item} preset={editor.preset} onSave={saveItem} onCancel={() => setEditor(null)} />}
     </div>
   );

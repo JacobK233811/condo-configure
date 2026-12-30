@@ -317,3 +317,7 @@ select.tag { cursor: pointer; }
 /* The layout list scrolls, which would otherwise clip its menu. */
 .layout-tabs .dropdown-panel { position: fixed; top: 52px; left: auto; }
 @media (max-width: 600px) { .layout-tabs .dropdown-panel { right: 8px; } }
+/* accounts --------------------------------------------------------------- */
+.account-form { display: flex; flex-direction: column; gap: 12px; }
+.modal-backdrop:has([aria-label='Account and saved jobs']) { z-index: 110; }
+.sheet-frame { width: 100%; height: 55vh; border: 1px solid #d9cfba; border-radius: 8px; background: #fff; }
