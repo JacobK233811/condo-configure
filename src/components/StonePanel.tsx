@@ -20,6 +20,8 @@ interface Props {
   onSelect(id: string): void;
   onRules(r: StoneRules): void;
   onSheet(): void;
+  /** Set when exports are a paid, server-side feature. */
+  onServerDxf?(): void;
   onClose(): void;
 }
 
@@ -130,7 +132,7 @@ export function StonePanel(p: Props) {
           <button type="button" className="btn" disabled={!rows.length} onClick={() => download(`cut-list-${stamp}.csv`, new Blob([cutListCsv(rows)], { type: 'text/csv' }))}>
             Cut list (CSV)
           </button>
-          <button type="button" className="btn" disabled={!ready} onClick={() => download(`slab-layout-${stamp}.dxf`, new Blob([toDxf(rows, p.plan)], { type: 'application/dxf' }))}>
+          <button type="button" className="btn" disabled={!ready} onClick={() => (p.onServerDxf ? p.onServerDxf() : download(`slab-layout-${stamp}.dxf`, new Blob([toDxf(rows, p.plan)], { type: 'application/dxf' })))}>
             DXF
           </button>
           <button type="button" className="btn" disabled={!ready} onClick={p.onSheet}>

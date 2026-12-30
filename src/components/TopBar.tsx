@@ -47,6 +47,7 @@ interface Props {
   hasTracedImage: boolean;
   saveChip: { tone: 'ok' | 'warn' | 'bad' | 'muted'; label: string; title: string };
   onOpenStorage(): void;
+  onAccount?(): void;
 }
 
 export function TopBar(p: Props) {
@@ -138,6 +139,7 @@ export function TopBar(p: Props) {
         <Dropdown label={<IconMenu size={18} />} align="right" title="Export and data" className="ghost icon">
           {(close) => (
             <div className="menu">
+              {p.onAccount && <button type="button" onClick={() => (p.onAccount!(), close())}>Account & saved jobs…</button>}
               <button type="button" onClick={() => (p.onUploadPlan(), close())}>Upload floor plan…</button>
               <button type="button" onClick={() => (p.onUploadSlab(), close())}>Upload stone slab…</button>
               <button type="button" onClick={() => (p.onExportPng(), close())}>
