@@ -10,6 +10,7 @@ export type Category =
   | 'lighting'
   | 'rug'
   | 'stone'
+  | 'cutout'
   | 'other';
 
 export interface TopNotch {
@@ -59,6 +60,8 @@ export interface Item {
   cut?: Cut;
   /** Stone only; guessed from the name when not set. */
   mount?: Mount;
+  /** Cutouts only: the piece this opening is in, and its spot within that piece's own outline. */
+  hole?: { host: string; x: number; y: number; rotation: number };
 }
 
 /** Where an item sits on a layout. x/y are the item's centre, in inches. */
@@ -171,5 +174,6 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   lighting: 'Lighting',
   rug: 'Rug',
   stone: 'Stone piece',
+  cutout: 'Cutout',
   other: 'Other',
 };

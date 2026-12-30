@@ -1,3 +1,4 @@
+import { cutoutIssues } from './cutouts';
 import { rectPoly } from './floorplan';
 import { holes, slabIssues, slabUnder } from './stone';
 import type { FloorPlan, Item, Layout, Placement, Pt, Rect } from './types';
@@ -222,8 +223,16 @@ export function analyzeLayout(placements: Placement[], items: Map<string, Item>,
   const out = new Map<string, PieceReport>();
   const entries = placements
     .map((p) => ({ p, item: items.get(p.itemId) }))
-    .filter((e): e is { p: Placement; item: Item } => !!e.item)
+    // Openings sit inside a piece, so they never collide with anything else on the plan.
+    .filter((e): e is { p: Placement; item: Item } => !!e.item && e.item.category !== 'cutout')
     .map((e) => ({ ...e, polys: worldPolys(e.item, e.p), clear: clearancePoly(e.item, e.p) }));
+
+  for (const p of placements) {
+    const item = items.get(p.itemId);
+    if (item?.category !== 'cutout') continue;
+    const { issues, warnings } = cutoutIssues(item, items);
+    out.set(p.itemId, { invalid: issues.length > 0, issues, clearanceIssues: warnings });
+  }
 
   for (const e of entries) {
     const issues: string[] = [];
@@ -339,7 +348,7 @@ export function placedRects(layout: Layout, items: Map<string, Item>, exceptId?:
     .filter((p) => p.itemId !== exceptId)
     .map((p) => {
       const it = items.get(p.itemId);
-      return it && it.category !== 'rug' ? polysBounds(worldPolys(it, p)) : null;
+      return it && it.category !== 'rug' && it.category !== 'cutout' ? polysBounds(worldPolys(it, p)) : null;
     })
     .filter((x): x is Rect => !!x);
 }
@@ -347,7 +356,7 @@ export function placedRects(layout: Layout, items: Map<string, Item>, exceptId?:
 /** Whether a piece at this spot would cross a wall or built-in, or leave the floor. */
 function blockedTest(item: Item, rotation: number, plan: FloorPlan) {
   // Stone moves freely between slabs and the floor; problems are flagged, not blocked.
-  if (item.category === 'stone' && plan.slabs?.length) return () => false;
+  if (item.category === 'cutout' || (item.category === 'stone' && plan.slabs?.length)) return () => false;
   // Rugs lie under built-ins and stone tops sit on them.
   const rug = item.category === 'rug' || item.category === 'stone';
   const solid = blockersOf(plan)

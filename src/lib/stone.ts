@@ -1,3 +1,4 @@
+import { cutoutsOn, edgeGaps, outlineInHost } from './cutouts';
 import { itemDepth, legSizes, notchValues, polysOverlap, transformPt, worldPolys } from './geometry';
 import type { FloorPlan, Item, Layout, Placement, Pt, SlabDef } from './types';
 import { formatDims } from './units';
@@ -236,7 +237,7 @@ export function sizeText(item: Item) {
   return n ? `${base}, ${n.w}" × ${n.d}" notch ${n.x}" from left` : base;
 }
 
-export function cutListCsv(rows: CutRow[]) {
+export function cutListCsv(rows: CutRow[], inventory: Item[] = []) {
   // A leading =, +, - or @ would be read as a formula by a spreadsheet.
   const cell = (v: string | number) => `"${String(v).replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"`;
   const head = ['No', 'Piece', 'Width (in)', 'Depth (in)', 'Shape details', 'Area (sq ft)', 'Slab', 'Rotation', 'Notes'];
@@ -249,13 +250,16 @@ export function cutListCsv(rows: CutRow[]) {
     (pieceArea(r.item) / 144).toFixed(2),
     r.slab?.name ?? 'NOT PLACED',
     r.placement?.rotation ?? '',
-    r.item.notes ?? '',
+    [
+      r.item.notes,
+      ...cutoutsOn(inventory, r.item.id).map((c) => `${c.name} ${sizeText(c)}: ${edgeGaps(c, r.item)}`),
+    ].filter(Boolean).join('; '),
   ]);
   return [head, ...body].map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';
 }
 
 /** ASCII DXF (R12) in inches. Slabs are side by side; each piece is one closed polyline. */
-export function toDxf(rows: CutRow[], plan: FloorPlan): string {
+export function toDxf(rows: CutRow[], plan: FloorPlan, inventory: Item[] = []): string {
   const out: (string | number)[] = [0, 'SECTION', 2, 'ENTITIES'];
   const poly = (layer: string, pts: Pt[]) => {
     out.push(0, 'POLYLINE', 8, layer, 66, 1, 70, 1);
@@ -275,6 +279,12 @@ export function toDxf(rows: CutRow[], plan: FloorPlan): string {
         const [x, y] = flip([p.x, p.y]);
         out.push(0, 'CIRCLE', 8, 'PIECES', 10, x.toFixed(4), 20, y.toFixed(4), 40, row.item.width / 2);
       } else poly('PIECES', outline(row.item).map((q) => flip(transformPt(q, p))));
+      for (const c of cutoutsOn(inventory, row.item.id)) {
+        if (c.shape === 'circle') {
+          const [x, y] = flip(transformPt([c.hole!.x, c.hole!.y], p));
+          out.push(0, 'CIRCLE', 8, 'CUTOUTS', 10, x.toFixed(4), 20, y.toFixed(4), 40, c.width / 2);
+        } else poly('CUTOUTS', outlineInHost(c).map((q) => flip(transformPt(q, p))));
+      }
       const [x, y] = flip([p.x, p.y]);
       out.push(0, 'TEXT', 8, 'LABELS', 10, x.toFixed(4), 20, y.toFixed(4), 40, 1.5, 1, String(row.n));
     }

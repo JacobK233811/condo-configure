@@ -39,6 +39,9 @@ export const CATALOG: Template[] = [
   { name: 'Rug 5×8', category: 'rug', shape: 'rect', width: 60, depth: 96, clearanceFront: 0, color: '#c9b6d6' },
   { name: 'Rug 8×10', category: 'rug', shape: 'rect', width: 96, depth: 120, clearanceFront: 0, color: '#c9b6d6' },
   { name: 'Round rug 6′', category: 'rug', shape: 'circle', width: 72, depth: 72, clearanceFront: 0, color: '#c9b6d6' },
+  { name: 'Sink cutout', category: 'cutout', shape: 'rect', width: 30, depth: 16, clearanceFront: 0, color: '#3a3f47' },
+  { name: 'Cooktop cutout', category: 'cutout', shape: 'rect', width: 28.5, depth: 19.5, clearanceFront: 0, color: '#3a3f47' },
+  { name: 'Faucet hole', category: 'cutout', shape: 'circle', width: 1.375, depth: 1.375, clearanceFront: 0, color: '#3a3f47' },
   { name: 'Plant', category: 'other', shape: 'circle', width: 18, depth: 18, clearanceFront: 0, color: '#7fa86b' },
 ];
 

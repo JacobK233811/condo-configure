@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { syncCutouts } from './cutouts';
 import { isPlan } from './floorplan';
 import type { Doc } from './types';
 
@@ -57,8 +58,9 @@ export function useDocStore() {
 
   const apply = useCallback((fn: (d: Doc) => Doc) => {
     setHist((h) => {
-      const next = fn(h.present);
-      if (next === h.present) return h;
+      const made = fn(h.present);
+      if (made === h.present) return h;
+      const next = syncCutouts(made);
       return { past: [...h.past, h.present].slice(-MAX_HISTORY), present: next, future: [] };
     });
   }, []);
