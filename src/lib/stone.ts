@@ -119,6 +119,15 @@ export function holes(items: Map<string, Item>, plan: FloorPlan) {
   });
 }
 
+/** Problems that stop a piece being cut at all. Margin and saw gap are warnings for a mock cut. */
+export const blocksCut = (issues: string[] = []) => issues.some((s) => /^(Hangs off|Overlaps|Not on)/.test(s));
+
+/** A cut piece is still checked against the spot it was cut from. */
+export function cutIssues(item: Item, items: Map<string, Item>, plan: FloorPlan) {
+  const p = cutPlacement(plan, item);
+  return p ? slabIssues(item, p, holes(items, plan), plan) : [];
+}
+
 /** First clean spot for a piece, scanning each slab in turn. */
 export function findSpot(item: Item, layout: Layout, items: Map<string, Item>, plan: FloorPlan): Placement | null {
   const others = [
