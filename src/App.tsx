@@ -15,7 +15,7 @@ import { Tray } from './components/Tray';
 import { download, exportSvgPng, hasPhoto } from './lib/files';
 import { EMPTY_PLAN, hasPlan } from './lib/floorplan';
 import { analyzeLayout, isBlocked, normAngle, placedRects, polysBounds, snapPosition, stopAtWalls, worldPolys } from './lib/geometry';
-import { tracePlan } from './lib/trace';
+import { needsTrace, tracePlan } from './lib/trace';
 import { emptyDoc, isDoc, uid, useDocStore } from './lib/store';
 import type { Doc, FloorPlan, Item, Layout, Placement, Pt } from './lib/types';
 import { ago, useSync, type Sync } from './lib/useSync';
@@ -357,7 +357,7 @@ export default function App() {
 
   // Find the walls in an uploaded drawing, including ones saved before this existed.
   const tracing = useRef<string | null>(null);
-  const href = plan.image && !plan.traced && !plan.detected && !plan.walls ? plan.image.href : null;
+  const href = needsTrace(plan) ? plan.image!.href : null;
   useEffect(() => {
     if (!href || tracing.current === href) return;
     tracing.current = href;
