@@ -120,6 +120,8 @@ export interface FloorPlan {
   bifold?: [Pt, Pt][];
   barn?: Rect;
   slabs?: SlabDef[];
+  /** Saw gap and slab edge margin, in inches. */
+  stoneRules?: { gap: number; edge: number };
   decorUnder?: Decor[];
   decor?: Decor[];
   decorOver?: Decor[];
@@ -147,6 +149,6 @@ export const CATEGORY_LABEL: Record<Category, string> = {
   desk: 'Desk',
   lighting: 'Lighting',
   rug: 'Rug',
-  stone: 'Stone slab',
+  stone: 'Stone piece',
   other: 'Other',
 };

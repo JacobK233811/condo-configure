@@ -1,4 +1,5 @@
 import { rectPoly } from './floorplan';
+import { slabIssues, slabUnder } from './stone';
 import type { FloorPlan, Item, Layout, Placement, Pt, Rect } from './types';
 
 export const EPS = 0.3;
@@ -227,10 +228,17 @@ export function analyzeLayout(placements: Placement[], items: Map<string, Item>,
     const issues: string[] = [];
     const clearanceIssues: string[] = [];
     const isRug = e.item.category === 'rug';
+    const isStone = e.item.category === 'stone';
+    // With slabs loaded, a stone piece is either on a slab (cutting rules) or installed on the floor.
+    if (isStone && plan.slabs?.length && (slabUnder(plan, e.p) || !plan.bounds?.length || !inBounds(e.polys, plan.bounds))) {
+      const found = slabIssues(e.item, e.p, entries, plan);
+      out.set(e.p.itemId, { invalid: found.length > 0, issues: found, clearanceIssues });
+      continue;
+    }
     if (!inBounds(e.polys, plan.bounds)) issues.push('Sits outside the floor');
     const hit = new Set<string>();
     for (const b of blockers) {
-      if (isRug && b.kind === 'built-in') continue;
+      if ((isRug || isStone) && b.kind === 'built-in') continue;
       if (polysOverlap(e.polys, [b.poly])) hit.add(b.label);
     }
     hit.forEach((l) => issues.push(`Hits ${l}`));
@@ -328,6 +336,8 @@ export function placedRects(layout: Layout, items: Map<string, Item>, exceptId?:
 
 /** Whether a piece at this spot would cross a wall or built-in, or leave the floor. */
 function blockedTest(item: Item, rotation: number, plan: FloorPlan) {
+  // Stone moves freely between slabs and the floor; problems are flagged, not blocked.
+  if (item.category === 'stone' && plan.slabs?.length) return () => false;
   // Rugs lie under built-ins and stone tops sit on them.
   const rug = item.category === 'rug' || item.category === 'stone';
   const solid = blockersOf(plan)
