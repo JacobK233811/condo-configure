@@ -1,6 +1,7 @@
 import { download } from '../lib/files';
 import type { PieceReport } from '../lib/geometry';
 import { blocksCut, cutIssues, cutListCsv, cutRows, rulesOf, sizeText, slabYield, toDxf, type StoneRules } from '../lib/stone';
+import { PRESETS, cutoutIssues, isCutout } from '../lib/cutouts';
 import type { FloorPlan, Item, Layout } from '../lib/types';
 import { LengthInput } from './Controls';
 import { IconX } from './Icons';
@@ -20,6 +21,7 @@ interface Props {
   onSelect(id: string): void;
   onRules(r: StoneRules): void;
   onSheet(): void;
+  onAddCutout(preset: (typeof PRESETS)[number]): void;
   onClose(): void;
 }
 
@@ -35,7 +37,9 @@ export function StonePanel(p: Props) {
   const cuttable = rows.filter((r) => !r.item.cut && r.slab && p.reports.get(r.item.id) && !blocksCut(issuesOf(r)));
   const cutCount = rows.filter((r) => r.item.cut).length;
   const stamp = new Date().toISOString().slice(0, 10);
-  const ready = slabs.length > 0 && rows.length > 0 && !waiting.length && !problems.length;
+  const openings = p.items.filter(isCutout).map((item) => ({ item, ...cutoutIssues(item, byId) }));
+  const ready =
+    slabs.length > 0 && rows.length > 0 && !waiting.length && !problems.length && !openings.some((o) => o.item.hole && o.issues.length);
 
   return (
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && p.onClose()}>
@@ -95,6 +99,26 @@ export function StonePanel(p: Props) {
             {p.notice && <p className="form-error">{p.notice}</p>}
           </section>
           <section className="st-section">
+            <h3>Cutouts</h3>
+            <p className="slab-help">Sink, cooktop and faucet openings. Add one, then drag it onto a counter piece.</p>
+            {openings.map(({ item, issues, warnings }) => (
+              <button key={item.id} type="button" className="stone-row piece" onClick={() => p.onSelect(item.id)}>
+                <span>
+                  <strong>{item.name}</strong> {sizeText(item)}
+                  {item.hole && ` · in ${byId.get(item.hole.host)?.name}`}
+                  {!!(issues.length + warnings.length) && <em>{[...issues, ...warnings].join('. ')}</em>}
+                </span>
+              </button>
+            ))}
+            <div className="stone-actions">
+              {PRESETS.map((c) => (
+                <button key={c.name} type="button" className="btn small" onClick={() => p.onAddCutout(c)}>
+                  + {c.name.replace(' cutout', '')}
+                </button>
+              ))}
+            </div>
+          </section>
+          <section className="st-section">
             <h3>Mock cut</h3>
             <p className="slab-help">
               Cuts the placed pieces out of the slab photo so you can arrange them as a kitchen and judge veins and seams.
@@ -127,10 +151,10 @@ export function StonePanel(p: Props) {
         </div>
         <div className="modal-foot">
           {!ready && rows.length > 0 && <span className="stone-hold">Place every piece and clear the warnings (or lower the cutting rules) to export.</span>}
-          <button type="button" className="btn" disabled={!rows.length} onClick={() => download(`cut-list-${stamp}.csv`, new Blob([cutListCsv(rows)], { type: 'text/csv' }))}>
+          <button type="button" className="btn" disabled={!rows.length} onClick={() => download(`cut-list-${stamp}.csv`, new Blob([cutListCsv(rows, p.items)], { type: 'text/csv' }))}>
             Cut list (CSV)
           </button>
-          <button type="button" className="btn" disabled={!ready} onClick={() => download(`slab-layout-${stamp}.dxf`, new Blob([toDxf(rows, p.plan)], { type: 'application/dxf' }))}>
+          <button type="button" className="btn" disabled={!ready} onClick={() => download(`slab-layout-${stamp}.dxf`, new Blob([toDxf(rows, p.plan, p.items)], { type: 'application/dxf' }))}>
             DXF
           </button>
           <button type="button" className="btn" disabled={!ready} onClick={p.onSheet}>

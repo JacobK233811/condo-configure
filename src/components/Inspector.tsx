@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { PRESETS } from '../lib/cutouts';
 import { assetUrl, hasPhoto } from '../lib/files';
 import { itemDepth, type PieceReport } from '../lib/geometry';
 import { CATEGORY_LABEL, STATUS_LABEL, type Item, type Mount, type Placement, type Status } from '../lib/types';
@@ -22,6 +23,11 @@ interface Props {
   onEdit(): void;
   onMirror(): void;
   onClose(): void;
+  /** Cutouts: stone left on each side. */
+  gaps?: string;
+  /** Stone pieces: names of the openings in it, and a way to add one. */
+  openings?: string[];
+  onAddCutout?(preset: (typeof PRESETS)[number]): void;
 }
 
 export function Inspector(p: Props) {
@@ -74,6 +80,20 @@ export function Inspector(p: Props) {
         <div className="insp-ok">Fits here</div>
       )}
 
+      {p.gaps && <p className="insp-notes">Stone left: {p.gaps}</p>}
+      {p.onAddCutout && (
+        <div className="insp-section">
+          <div className="insp-label">Cutouts in this piece</div>
+          {!!p.openings?.length && <p className="muted">{p.openings.join(', ')}</p>}
+          <div className="insp-row">
+            {PRESETS.map((c) => (
+              <button key={c.name} type="button" className="btn small" onClick={() => p.onAddCutout!(c)}>
+                + {c.name.replace(' cutout', '')}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {item.cut && (
         <p className="insp-notes">Cut from the slab, so its size is locked. Use Stone layout, then Glue back, to change it.</p>
       )}
@@ -103,10 +123,12 @@ export function Inspector(p: Props) {
               <LengthInput value={d} onChange={(v) => p.onPatch({ depth: v })} />
             </label>
           )}
-          <label>
-            Front clearance
-            <LengthInput value={item.clearanceFront} allowZero onChange={(v) => p.onPatch({ clearanceFront: v })} />
-          </label>
+          {item.category !== 'cutout' && (
+            <label>
+              Front clearance
+              <LengthInput value={item.clearanceFront} allowZero onChange={(v) => p.onPatch({ clearanceFront: v })} />
+            </label>
+          )}
           {item.height ? (
             <div className="insp-static">
               Height

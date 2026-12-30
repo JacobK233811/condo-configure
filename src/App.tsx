@@ -7,6 +7,7 @@ import { PlanDialog } from './components/PlanDialog';
 import { SlabDialog } from './components/SlabDialog';
 import { StonePanel } from './components/StonePanel';
 import { ApprovalSheet } from './components/ApprovalSheet';
+import { PRESETS, cutoutsOn, edgeGaps, holeAt, isCutout, newCutout, fitsHost } from './lib/cutouts';
 import { addSlab, alignSeams, blocksCut, cutPlacement, findSpot, layOutBoard, slabUnder } from './lib/stone';
 import { PlanCanvas, type CanvasHandle, type Measure, type Tool, type ViewSettings } from './components/PlanCanvas';
 import { Thumb } from './components/Thumb';
@@ -14,7 +15,7 @@ import { TopBar } from './components/TopBar';
 import { Tray } from './components/Tray';
 import { download, exportSvgPng, hasPhoto } from './lib/files';
 import { EMPTY_PLAN, hasPlan } from './lib/floorplan';
-import { analyzeLayout, isBlocked, normAngle, placedRects, polysBounds, snapPosition, stopAtWalls, worldPolys } from './lib/geometry';
+import { analyzeLayout, isBlocked, normAngle, placedRects, polysBounds, snapPosition, stopAtWalls, worldPolys, itemDepth } from './lib/geometry';
 import { needsTrace, tracePlan } from './lib/trace';
 import { emptyDoc, isDoc, uid, useDocStore } from './lib/store';
 import type { Doc, FloorPlan, Item, Layout, Placement, Pt } from './lib/types';
@@ -102,6 +103,8 @@ export default function App() {
     (itemId: string, rotation: number, x: number, y: number, free: boolean, from: Pt | null = null, throughWalls = false): Pt => {
       const item = itemsById.get(itemId);
       if (!item) return [x, y];
+      // An opening goes where it's put, on quarter inches.
+      if (isCutout(item)) return free ? [x, y] : [Math.round(x * 4) / 4, Math.round(y * 4) / 4];
       if (item.cut) {
         // Cut pieces snap edge to edge with each other, so veins can be judged at the seam.
         if (free) return [x, y];
@@ -123,22 +126,38 @@ export default function App() {
     [itemsById, layout, plan],
   );
 
+  // An opening dropped or turned on the plan attaches to the piece under it, in the same undo step.
+  const movePlacement = useCallback(
+    (itemId: string, make: (l: Layout) => Placement[]) =>
+      apply((d) => {
+        const items = new Map(d.items.map((i) => [i.id, i]));
+        let hole = items.get(itemId)?.hole;
+        const layouts = d.layouts.map((l) => {
+          if (l.id !== d.activeLayoutId) return l;
+          const placements = make(l);
+          const at = placements.find((p) => p.itemId === itemId);
+          if (at && isCutout(items.get(itemId))) hole = holeAt(at, items, placements);
+          return { ...l, placements };
+        });
+        const item = items.get(itemId);
+        return { ...d, layouts, items: isCutout(item) ? d.items.map((i) => (i.id === itemId ? { ...i, hole } : i)) : d.items };
+      }),
+    [apply],
+  );
+
   const place = useCallback(
     (itemId: string, x: number, y: number, rotation: number) =>
-      updateLayout((l) => ({
-        ...l,
-        placements: [
-          ...l.placements.filter((p) => p.itemId !== itemId),
-          { itemId, x, y, rotation, mirror: l.placements.find((p) => p.itemId === itemId)?.mirror },
-        ],
-      })),
-    [updateLayout],
+      movePlacement(itemId, (l) => [
+        ...l.placements.filter((p) => p.itemId !== itemId),
+        { itemId, x, y, rotation, mirror: l.placements.find((p) => p.itemId === itemId)?.mirror },
+      ]),
+    [movePlacement],
   );
 
   const patchPlacement = useCallback(
     (itemId: string, patch: Partial<Placement>) =>
-      updateLayout((l) => ({ ...l, placements: l.placements.map((p) => (p.itemId === itemId ? { ...p, ...patch } : p)) })),
-    [updateLayout],
+      movePlacement(itemId, (l) => l.placements.map((p) => (p.itemId === itemId ? { ...p, ...patch } : p))),
+    [movePlacement],
   );
 
   const rotateTo = useCallback(
@@ -156,8 +175,18 @@ export default function App() {
   );
 
   const removeFromPlan = useCallback(
-    (itemId: string) => updateLayout((l) => ({ ...l, placements: l.placements.filter((p) => p.itemId !== itemId) })),
-    [updateLayout],
+    (itemId: string) =>
+      apply((d) => ({
+        ...d,
+        items: d.items.map((i) => (i.id === itemId && i.hole ? { ...i, hole: undefined } : i)),
+        layouts: d.layouts.map((l) =>
+          // An opening comes out of its piece, so it leaves every layout.
+          l.id === d.activeLayoutId || d.items.some((i) => i.id === itemId && i.hole)
+            ? { ...l, placements: l.placements.filter((p) => p.itemId !== itemId) }
+            : l,
+        ),
+      })),
+    [apply],
   );
 
   // Puts each stone piece in the first clean spot on a slab, biggest first.
@@ -236,6 +265,16 @@ export default function App() {
     });
   };
 
+  const addCutout = (preset: (typeof PRESETS)[number], hostId?: string) => {
+    const item = newCutout(preset, uid('item'), doc.items.map((i) => i.name));
+    const host = hostId ? itemsById.get(hostId) : undefined;
+    // From a selected piece it lands in the middle; from the stone panel it waits in the inventory.
+    if (host) item.hole = { host: host.id, x: 0, y: 0, rotation: 0 };
+    apply((d) => ({ ...d, items: [...d.items, item] }));
+    setSelectedId(item.id);
+    setStoneView(null);
+  };
+
   const placeInView = (itemId: string) => {
     if (itemsById.get(itemId)?.category === 'stone' && !itemsById.get(itemId)?.cut && plan.slabs?.length) {
       placeOnSlabs([itemId]);
@@ -243,9 +282,24 @@ export default function App() {
       return;
     }
     const c = canvasRef.current?.center() ?? [160, 180];
+    setSelectedId(itemId);
+    const item = itemsById.get(itemId);
+    if (item && isCutout(item)) {
+      // An opening goes to the middle of the nearest counter-sized piece that has none yet.
+      const [host] = layout.placements
+        .filter((q) => {
+          const h = itemsById.get(q.itemId);
+          if (h?.category !== 'stone' || Math.min(h.width, itemDepth(h)) < 21 || cutoutsOn(doc.items, h.id).length) return false;
+          return fitsHost({ ...item, hole: { host: h.id, x: 0, y: 0, rotation: 0 } }, h);
+        })
+        .sort((a, b) => Math.hypot(a.x - c[0], a.y - c[1]) - Math.hypot(b.x - c[0], b.y - c[1]));
+      if (host) {
+        patchItem(itemId, { hole: { host: host.itemId, x: 0, y: 0, rotation: 0 } });
+        return;
+      }
+    }
     const [x, y] = snap(itemId, 0, c[0], c[1], !settings.snap);
     place(itemId, x, y, 0);
-    setSelectedId(itemId);
   };
 
   const patchItem = (id: string, patch: Partial<Item>) =>
@@ -258,9 +312,13 @@ export default function App() {
       const base = src.name.replace(/ \(\d+\)$/, '');
       let n = 2;
       while (doc.items.some((i) => i.name === `${base} (${n})`)) n++;
-      const copy: Item = { ...src, cut: undefined, id: uid('item'), name: `${base} (${n})`, createdAt: Date.now() };
+      const copy: Item = { ...src, cut: undefined, hole: undefined, id: uid('item'), name: `${base} (${n})`, createdAt: Date.now() };
       const p = layout.placements.find((q) => q.itemId === id);
       const at = p ? stopAtWalls(copy, p.rotation, null, [p.x + 12, p.y + 12], plan) : null;
+      if (isCutout(copy) && p) {
+        const spot = { ...p, itemId: copy.id, x: at![0], y: at![1] };
+        copy.hole = holeAt(spot, itemsById, layout.placements);
+      }
       apply((d) => ({
         ...d,
         items: [...d.items, copy],
@@ -607,6 +665,9 @@ export default function App() {
           <Inspector
             key={selItem.id}
             item={selItem}
+            gaps={selItem.hole && itemsById.get(selItem.hole.host) ? edgeGaps(selItem, itemsById.get(selItem.hole.host)!) : undefined}
+            openings={cutoutsOn(doc.items, selItem.id).map((c) => c.name)}
+            onAddCutout={selItem.category === 'stone' ? (preset) => addCutout(preset, selItem.id) : undefined}
             placement={selPlacement}
             report={reports.get(selItem.id)}
             onPatch={(patch) => patchItem(selItem.id, patch)}
@@ -663,6 +724,7 @@ export default function App() {
             setStoneView(null);
           }}
           onRules={(stoneRules) => apply((d) => ({ ...d, plan: { ...d.plan, stoneRules } }))}
+          onAddCutout={(preset) => addCutout(preset)}
           onSheet={() => setStoneView('sheet')}
           onClose={() => setStoneView(null)}
         />

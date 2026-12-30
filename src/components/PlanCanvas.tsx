@@ -11,6 +11,7 @@ import {
   transformPt,
   worldPolys,
 } from '../lib/geometry';
+import { isCutout, placeCutouts } from '../lib/cutouts';
 import { cutPlacement } from '../lib/stone';
 import type { Decor, FloorPlan, Item, Layout, Placement, Pt } from '../lib/types';
 import { formatDims, formatLength } from '../lib/units';
@@ -468,8 +469,9 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
       if (i >= 0) list[i] = ghost;
       else list.push(ghost);
     }
-    return list;
-  }, [layout.placements, dragPos, rotPreview, ghost]);
+    // Openings ride along while their piece is being dragged or turned.
+    return placeCutouts(list, items, dragPos?.itemId ?? rotPreview?.itemId ?? ghost?.itemId);
+  }, [layout.placements, dragPos, rotPreview, ghost, items]);
 
   const report = useMemo(() => analyzeLayout(effective, items, plan), [effective, items, plan]);
 
@@ -598,7 +600,7 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
       const it = items.get(p.itemId);
       if (p.itemId === dragPos?.itemId || p.itemId === ghost?.itemId) return 3;
       if (p.itemId === selectedId) return 2;
-      return it?.category === 'rug' ? 0 : 1;
+      return it?.category === 'rug' ? 0 : it?.category === 'cutout' ? 2.5 : 1;
     };
     return rank(a) - rank(b);
   });
@@ -662,7 +664,8 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
           >
             <path
               d={localPath(item)}
-              fill={item.color}
+              fill={isCutout(item) ? '#e9e4da' : item.color}
+              strokeDasharray={isCutout(item) ? '2 1.2' : undefined}
               fillOpacity={isStone ? (lifted || selected ? 0.42 : 0.3) : isRug ? 0.55 : 1}
               stroke={invalid ? '#e5484d' : shade(item.color, isStone ? 0.55 : 0.65)}
               strokeWidth={invalid ? 1.6 : isStone ? 1.05 : 0.7}
@@ -728,8 +731,8 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
           fontSize={fs}
           textAnchor="middle"
           dominantBaseline="middle"
-          fill={isStone || (settings.showPhotos && hasPhoto(item)) || dark ? '#fff' : '#2a2520'}
-          stroke={isStone || (settings.showPhotos && hasPhoto(item)) ? 'rgba(0,0,0,.72)' : dark ? 'rgba(0,0,0,.35)' : 'rgba(255,255,255,.6)'}
+          fill={isCutout(item) ? '#2a2520' : isStone || (settings.showPhotos && hasPhoto(item)) || dark ? '#fff' : '#2a2520'}
+          stroke={isCutout(item) ? 'rgba(255,255,255,.6)' : isStone || (settings.showPhotos && hasPhoto(item)) ? 'rgba(0,0,0,.72)' : dark ? 'rgba(0,0,0,.35)' : 'rgba(255,255,255,.6)'}
           strokeWidth={fs * (isStone ? 0.24 : 0.18)}
           paintOrder="stroke"
           fontWeight={600}

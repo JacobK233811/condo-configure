@@ -12,11 +12,13 @@ interface Props {
 
 /** Polished face with its patch of the slab, plus a back and edges to give it thickness. */
 function panelMeshes(panel: Panel, texture: THREE.Texture) {
-  const tris = THREE.ShapeUtils.triangulateShape(
-    panel.local.map(([x, y]) => new THREE.Vector2(x, y)),
-    [],
-  );
-  const behind = panel.face.map(([x, y, z]): Vec => [x + panel.back[0], y + panel.back[1], z + panel.back[2]]);
+  const flat = (pts: [number, number][]) => pts.map(([x, y]) => new THREE.Vector2(x, y));
+  const tris = THREE.ShapeUtils.triangulateShape(flat(panel.local), panel.holes.map((h) => flat(h.local)));
+  // Triangle corners count through the outline first, then each opening in turn.
+  const face = [panel.face, ...panel.holes.map((h) => h.face)].flat();
+  const uvs = [panel.uv, ...panel.holes.map((h) => h.uv)].flat();
+  const shift = ([x, y, z]: Vec): Vec => [x + panel.back[0], y + panel.back[1], z + panel.back[2]];
+  const behind = face.map(shift);
   const mesh = (points: Vec[], material: THREE.Material, uv?: number[]) => {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(points.flat(), 3));
@@ -26,16 +28,18 @@ function panelMeshes(panel: Panel, texture: THREE.Texture) {
   // Upright faces are a touch darker so the corners read.
   const shade = panel.upright ? 0xe4e4e4 : 0xffffff;
   const stone = (color: number) => new THREE.MeshBasicMaterial({ map: texture, color, side: THREE.DoubleSide });
-  const uv = tris.flatMap((t) => t.flatMap((i) => panel.uv[i]));
+  const uv = tris.flatMap((t) => t.flatMap((i) => uvs[i]));
   const edges: Vec[] = [];
   const edgeUv: number[] = [];
-  panel.face.forEach((a, i) => {
-    const j = (i + 1) % panel.face.length;
-    edges.push(a, panel.face[j], behind[j], a, behind[j], behind[i]);
-    for (const k of [i, j, j, i, j, i]) edgeUv.push(...panel.uv[k]);
-  });
+  for (const ring of [panel, ...panel.holes]) {
+    ring.face.forEach((a, i) => {
+      const j = (i + 1) % ring.face.length;
+      edges.push(a, ring.face[j], shift(ring.face[j]), a, shift(ring.face[j]), shift(a));
+      for (const k of [i, j, j, i, j, i]) edgeUv.push(...ring.uv[k]);
+    });
+  }
   return [
-    mesh(tris.flatMap((t) => t.map((i) => panel.face[i])), stone(shade), uv),
+    mesh(tris.flatMap((t) => t.map((i) => face[i])), stone(shade), uv),
     mesh(tris.flatMap((t) => t.map((i) => behind[i])), stone(0x8a8a8a), uv),
     mesh(edges, stone(0xb4b4b4), edgeUv),
   ];
@@ -77,6 +81,12 @@ export default function Preview3D({ plan, items, layout }: Props) {
         textures.set(panel.slab.id, t);
       }
       scene.add(...panelMeshes(panel, t));
+      for (const hole of panel.upright ? [] : panel.holes) {
+        const g = new THREE.ShapeGeometry(new THREE.Shape(hole.face.map(([x, , z]) => new THREE.Vector2(x, z))));
+        g.rotateX(Math.PI / 2);
+        g.translate(0, scene3.height - THICKNESS + 0.05, 0);
+        scene.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0x33302b, side: THREE.DoubleSide })));
+      }
     }
 
     // Plain cabinets under the counters, for a sense of height.

@@ -1,3 +1,4 @@
+import { fitsHost, isCutout, outlineInHost } from './cutouts';
 import { polysBounds, transformPt, worldPolys } from './geometry';
 import { mountOf } from './mount';
 import { outline } from './stone';
@@ -18,6 +19,8 @@ export interface Panel {
   /** From the polished face to the back. */
   back: Vec;
   upright: boolean;
+  /** Openings through the stone, carried through the same fold as the face. */
+  holes: { face: Vec[]; local: Pt[]; uv: Pt[] }[];
 }
 
 export const THICKNESS = 1.25;
@@ -78,29 +81,40 @@ export function buildScene(plan: FloorPlan, items: Map<string, Item>, layout: La
   const height = drops.length ? Math.max(...drops) : COUNTER_HEIGHT;
 
   const panels: Panel[] = joined.map(({ item, p, slab, mount, hinge }) => {
-    const local = outline(item);
-    const world = local.map((q) => transformPt(q, p));
     const cut = item.cut!;
-    const uv: Pt[] = local.map((q) => {
-      const [sx, sy] = transformPt(q, cut);
-      return [sx / slab.rect.w, 1 - sy / slab.rect.h];
-    });
-    let face: Vec[];
+    const lift = (local: Pt[]) => {
+      const world = local.map((q) => transformPt(q, p));
+      const uv: Pt[] = local.map((q) => {
+        const [sx, sy] = transformPt(q, cut);
+        return [sx / slab.rect.w, 1 - sy / slab.rect.h];
+      });
+      return { local, world, uv };
+    };
+    const piece = lift(outline(item));
+    const openings = [...items.values()]
+      .filter((c) => isCutout(c) && c.hole?.host === item.id && fitsHost(c, item))
+      .map((c) => lift(outlineInHost(c)));
+    let stand: (world: Pt[]) => Vec[];
     let back: Vec;
     if (!hinge) {
-      face = world.map(([x, z]) => [x, height, z]);
+      stand = (world) => world.map(([x, z]) => [x, height, z]);
       back = [0, -THICKNESS, 0];
     } else {
       const [nx, nz] = hinge.n;
-      const out = world.map(([x, z]) => (x - hinge.at[0]) * nx + (z - hinge.at[1]) * nz);
-      const near = Math.min(...out);
+      const reach = ([x, z]: Pt) => (x - hinge.at[0]) * nx + (z - hinge.at[1]) * nz;
+      const near = Math.min(...piece.world.map(reach));
       const up = mount === 'backsplash' ? 1 : -1;
       // A waterfall's face sits just outside the counter edge; a backsplash stands on the edge, facing the counter.
       const push = mount === 'waterfall' ? THICKNESS : 0;
-      face = world.map(([x, z], i) => [x - nx * out[i] + nx * push, height + up * (out[i] - near), z - nz * out[i] + nz * push]);
+      stand = (world) =>
+        world.map(([x, z]) => {
+          const d = reach([x, z]);
+          return [x - nx * d + nx * push, height + up * (d - near), z - nz * d + nz * push];
+        });
       back = mount === 'waterfall' ? [-nx * THICKNESS, 0, -nz * THICKNESS] : [nx * THICKNESS, 0, nz * THICKNESS];
     }
-    return { name: item.name, slab, face, local, uv, back, upright: !!hinge };
+    const holes = openings.map((o) => ({ face: stand(o.world), local: o.local, uv: o.uv }));
+    return { name: item.name, slab, face: stand(piece.world), local: piece.local, uv: piece.uv, back, upright: !!hinge, holes };
   });
 
   const cabinets = pieces.filter((q) => q.mount === 'counter').map((q) => outline(q.item).map((pt) => transformPt(pt, q.p)));

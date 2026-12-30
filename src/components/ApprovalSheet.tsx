@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { cutRows, outline, sizeText, slabYield } from '../lib/stone';
+import { cutoutsOn, edgeGaps, outlineInHost } from '../lib/cutouts';
 import { transformPt } from '../lib/geometry';
 import type { FloorPlan, Item, Layout } from '../lib/types';
 import { IconX } from './Icons';
@@ -70,6 +71,16 @@ export function ApprovalSheet({ plan, items, layout, onClose }: Props) {
                         <g key={row.item.id}>
                           <polygon points={pts} fill="none" stroke="#111" strokeWidth={0.9} />
                           <polygon points={pts} fill="none" stroke="#fff" strokeWidth={0.4} />
+                          {cutoutsOn(items, row.item.id).map((c) => (
+                            <polygon
+                              key={c.id}
+                              points={outlineInHost(c).map((q) => transformPt(q, p)).join(' ')}
+                              fill="rgba(255,255,255,.75)"
+                              stroke="#111"
+                              strokeWidth={0.6}
+                              strokeDasharray="2 1"
+                            />
+                          ))}
                           <circle cx={p.x} cy={p.y} r={3} fill="#fff" stroke="#111" strokeWidth={0.4} />
                           <text x={p.x} y={p.y} fontSize={3.6} fontWeight={700} textAnchor="middle" dominantBaseline="central">
                             {row.n}
@@ -95,7 +106,14 @@ export function ApprovalSheet({ plan, items, layout, onClose }: Props) {
                   <tr key={row.item.id}>
                     <td>{row.n}</td>
                     <td>{row.item.name}</td>
-                    <td>{sizeText(row.item)}</td>
+                    <td>
+                      {sizeText(row.item)}
+                      {cutoutsOn(items, row.item.id).map((c) => (
+                        <div key={c.id}>
+                          {c.name} {sizeText(c)}: {edgeGaps(c, row.item)}
+                        </div>
+                      ))}
+                    </td>
                     <td>{row.slab?.name}</td>
                   </tr>
                 ))}
