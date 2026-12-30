@@ -1,8 +1,9 @@
 import { assetUrl, hasPhoto } from '../lib/files';
 import { itemDepth, type PieceReport } from '../lib/geometry';
-import { CATEGORY_LABEL, STATUS_LABEL, type Item, type Placement, type Status } from '../lib/types';
+import { CATEGORY_LABEL, STATUS_LABEL, type Item, type Mount, type Placement, type Status } from '../lib/types';
 import { formatLength } from '../lib/units';
 import { LengthInput } from './Controls';
+import { MOUNT_LABEL, mountOf } from '../lib/mount';
 import { IconCopy, IconEdit, IconReturn, IconRotateCcw, IconRotateCw, IconTrash, IconX } from './Icons';
 import { Thumb } from './Thumb';
 
@@ -69,6 +70,18 @@ export function Inspector(p: Props) {
 
       {item.cut && (
         <p className="insp-notes">Cut from the slab, so its size is locked. Use Stone layout, then Glue back, to change it.</p>
+      )}
+      {item.category === 'stone' && (
+        <label className="field">
+          <span>In the 3D view</span>
+          <select value={mountOf(item)} onChange={(e) => p.onPatch({ mount: e.target.value as Mount })}>
+            {(Object.keys(MOUNT_LABEL) as Mount[]).map((m) => (
+              <option key={m} value={m}>
+                {MOUNT_LABEL[m]}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
       {!item.cut && (
       <div className="insp-section">

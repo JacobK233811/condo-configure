@@ -238,3 +238,11 @@ select.tag { cursor: pointer; }
   .sheet-modal { width: 100%; max-height: none; box-shadow: none; border: 0; }
   .sheet-modal .modal-body { overflow: visible; padding: 0; }
 }
+
+/* 3D preview ------------------------------------------------------------- */
+.preview3d { position: absolute; inset: 0; z-index: 5; background: #e9e4da; }
+.preview3d-canvas { position: absolute; inset: 0; overflow: hidden; touch-action: none; }
+.preview3d-canvas canvas { display: block; }
+.preview3d-loading { display: grid; place-items: center; font-size: 13px; color: #6b6255; }
+.view-switch { position: absolute; top: 10px; right: 10px; z-index: 6; background: #1e2a38; }
+.view-switch button { min-width: 44px; justify-content: center; }

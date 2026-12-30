@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import './App.css';
 import { Inspector } from './components/Inspector';
 import { ItemEditor } from './components/ItemEditor';
@@ -19,6 +19,9 @@ import { tracePlan } from './lib/trace';
 import { emptyDoc, isDoc, uid, useDocStore } from './lib/store';
 import type { Doc, FloorPlan, Item, Layout, Placement, Pt } from './lib/types';
 import { ago, useSync, type Sync } from './lib/useSync';
+
+// Loaded only when someone opens 3D, so the 2D app stays small.
+const Preview3D = lazy(() => import('./components/Preview3D'));
 
 const VIEW_KEY = 'condo-configure:view';
 const DEFAULT_VIEW: ViewSettings = { snap: true, showClearance: true, showPhotos: false, showReference: false, showGrid: true, showSlabPhotos: true };
@@ -63,6 +66,7 @@ export default function App() {
   const [storageOpen, setStorageOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
   const [stoneView, setStoneView] = useState<'panel' | 'slab' | 'sheet' | null>(null);
+  const [threeD, setThreeD] = useState(false);
   const [stoneNotice, setStoneNotice] = useState<string | null>(null);
   const replaceDoc = useCallback((d: Doc) => apply(() => d), [apply]);
   const sync = useSync(doc, replaceDoc);
@@ -80,6 +84,7 @@ export default function App() {
   };
 
   const plan = doc.plan ?? EMPTY_PLAN;
+  const show3d = threeD && !!plan.slabs?.length;
   const layout = doc.layouts.find((l) => l.id === doc.activeLayoutId) ?? doc.layouts[0];
   const itemsById = useMemo(() => new Map(doc.items.map((i) => [i.id, i])), [doc.items]);
   const placedIds = useMemo(() => new Set(layout.placements.map((p) => p.itemId)), [layout]);
@@ -363,6 +368,8 @@ export default function App() {
 
   // --- tray drag ---
   const onCardPointerDown = (itemId: string, e: React.PointerEvent) => {
+    // Picking a card goes back to the 2D plan, where pieces are placed.
+    setThreeD(false);
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     const placed = layout.placements.find((p) => p.itemId === itemId);
     setGhostRot(placed?.rotation ?? 0);
@@ -418,7 +425,7 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (editor || storageOpen || planOpen || stoneView || t.closest('input, textarea, select')) return;
+      if (editor || storageOpen || planOpen || stoneView || show3d || t.closest('input, textarea, select')) return;
       const mod = e.ctrlKey || e.metaKey;
       const k = e.key.toLowerCase();
       if (mod && k === 'z') {
@@ -472,7 +479,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [editor, storageOpen, planOpen, stoneView, press, tool, selectedId, layout, undo, redo, duplicate, rotateTo, removeFromPlan, patchPlacement, itemsById, plan]);
+  }, [editor, storageOpen, planOpen, stoneView, show3d, press, tool, selectedId, layout, undo, redo, duplicate, rotateTo, removeFromPlan, patchPlacement, itemsById, plan]);
 
   const selItem = selectedId ? itemsById.get(selectedId) : undefined;
   const selPlacement = selectedId ? layout.placements.find((p) => p.itemId === selectedId) : undefined;
@@ -543,6 +550,29 @@ export default function App() {
             onRemoveMeasure={(id) => setMeasures((m) => m.filter((x) => x.id !== id))}
             onZoomChange={setZoomPct}
           />
+          {!!plan.slabs?.length && (
+            <div className="view-switch seg" role="group" aria-label="View">
+              <button type="button" className={show3d ? '' : 'on'} onClick={() => setThreeD(false)}>
+                2D
+              </button>
+              <button
+                type="button"
+                className={show3d ? 'on' : ''}
+                onClick={() => {
+                  setSelectedId(null);
+                  setTool('select');
+                  setThreeD(true);
+                }}
+              >
+                3D
+              </button>
+            </div>
+          )}
+          {show3d && (
+            <Suspense fallback={<div className="preview3d preview3d-loading">Loading 3D…</div>}>
+              <Preview3D plan={plan} items={itemsById} layout={layout} />
+            </Suspense>
+          )}
           <div className="plan-status">
             <span>{layout.placements.length} placed</span>
             {conflicts > 0 ? (
