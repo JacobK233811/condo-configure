@@ -7,7 +7,7 @@ import { PlanDialog } from './components/PlanDialog';
 import { SlabDialog } from './components/SlabDialog';
 import { StonePanel } from './components/StonePanel';
 import { ApprovalSheet } from './components/ApprovalSheet';
-import { addSlab, alignSeams, cutPlacement, findSpot, layOutBoard, slabUnder } from './lib/stone';
+import { addSlab, alignSeams, blocksCut, cutPlacement, findSpot, layOutBoard, slabUnder } from './lib/stone';
 import { PlanCanvas, type CanvasHandle, type Measure, type Tool, type ViewSettings } from './components/PlanCanvas';
 import { Thumb } from './components/Thumb';
 import { TopBar } from './components/TopBar';
@@ -185,7 +185,7 @@ export default function App() {
     const pieces = layout.placements.flatMap((p) => {
       const item = itemsById.get(p.itemId);
       const slab = slabUnder(plan, p);
-      if (!item || item.category !== 'stone' || item.cut || !slab || reports.get(item.id)?.invalid) return [];
+      if (!item || item.category !== 'stone' || item.cut || !slab || blocksCut(reports.get(item.id)?.issues)) return [];
       return [{ item, cut: { slabId: slab.id, x: p.x - slab.rect.x, y: p.y - slab.rect.y, rotation: p.rotation } }];
     });
     if (!pieces.length) return;
@@ -507,6 +507,7 @@ export default function App() {
         saveChip={saveChip(sync)}
         onOpenStorage={() => setStorageOpen(true)}
         onUploadPlan={() => setPlanOpen(true)}
+        onUploadSlab={() => setStoneView('slab')}
         onOpenStone={() => {
           setStoneNotice(null);
           setStoneView('panel');
@@ -553,10 +554,10 @@ export default function App() {
           </div>
           {!hasPlan(plan) && !plan.slabs?.length && (
             <div className="plan-empty">
-              <strong>Start with your floor plan</strong>
-              <span>Upload a drawing or photo of it, then mark one length so it's to scale. It stays in your browser.</span>
+              <strong>Start with a floor plan or a stone slab</strong>
+              <span>Upload a drawing or photo and give it one real size, so it's to scale. It stays in your browser.</span>
               <button type="button" className="btn primary" onClick={() => setPlanOpen(true)}>Upload floor plan</button>
-              <button type="button" className="btn" onClick={() => setStoneView('slab')}>Lay out a stone slab</button>
+              <button type="button" className="btn primary" onClick={() => setStoneView('slab')}>Upload stone slab</button>
             </div>
           )}
           {!!plan.slabs?.length && (
@@ -643,7 +644,7 @@ export default function App() {
             apply((d) => ({ ...d, plan: addSlab(d.plan ?? EMPTY_PLAN, name, image, length, width) }));
             setStoneView('panel');
           }}
-          onClose={() => setStoneView('panel')}
+          onClose={() => setStoneView(plan.slabs?.length ? 'panel' : null)}
         />
       )}
       {stoneView === 'sheet' && <ApprovalSheet plan={plan} items={doc.items} layout={layout} onClose={() => setStoneView('panel')} />}
