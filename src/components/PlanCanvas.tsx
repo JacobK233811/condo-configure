@@ -474,6 +474,46 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
   const report = useMemo(() => analyzeLayout(effective, items, plan), [effective, items, plan]);
 
   // --- pointer handling ---------------------------------------------------
+  // Two fingers zoom and pan the plan, and cancel whatever the first finger started.
+  const touches = useRef(new Map<number, Pt>());
+  const pinch = useRef<{ dist: number; s: number; at: Pt } | null>(null);
+  const twoFingers = (): { dist: number; mid: Pt } => {
+    const [a, b] = [...touches.current.values()];
+    return { dist: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, mid: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
+  };
+
+  const onTouchStart = (e: React.PointerEvent) => {
+    if (e.pointerType !== 'touch') return;
+    if (e.isPrimary) touches.current.clear();
+    touches.current.set(e.pointerId, [e.clientX, e.clientY]);
+    if (touches.current.size < 2) return;
+    e.stopPropagation();
+    svgRef.current!.setPointerCapture(e.pointerId);
+    inter.current = null;
+    setDragPos(null);
+    setRotPreview(null);
+    setDraft(null);
+    const { dist, mid } = twoFingers();
+    pinch.current = { dist, s: v.s, at: toWorld(mid[0], mid[1]) };
+  };
+
+  const onPinchMove = (e: React.PointerEvent): boolean => {
+    if (!touches.current.has(e.pointerId)) return false;
+    touches.current.set(e.pointerId, [e.clientX, e.clientY]);
+    const from = pinch.current;
+    if (!from || touches.current.size < 2) return !!from;
+    const r = svgRef.current!.getBoundingClientRect();
+    const { dist, mid } = twoFingers();
+    const s = Math.min(MAX_S, Math.max(MIN_S, (from.s * dist) / from.dist));
+    setView({ s, cx: from.at[0] - (mid[0] - r.left - size.w / 2) / s, cy: from.at[1] - (mid[1] - r.top - size.h / 2) / s });
+    return true;
+  };
+
+  const onTouchEnd = (e: React.PointerEvent) => {
+    touches.current.delete(e.pointerId);
+    if (!touches.current.size) pinch.current = null;
+  };
+
   const onSvgPointerDown = (e: React.PointerEvent) => {
     if (e.button !== 0 && e.pointerType === 'mouse') return;
     svgRef.current!.setPointerCapture(e.pointerId);
@@ -504,6 +544,7 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
+    if (onPinchMove(e)) return;
     const it = inter.current;
     if (!it) return;
     if (it.kind === 'pan') {
@@ -536,7 +577,8 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
     }
   };
 
-  const onPointerUp = () => {
+  const onPointerUp = (e: React.PointerEvent) => {
+    onTouchEnd(e);
     const it = inter.current;
     inter.current = null;
     if (!it) return;
@@ -722,6 +764,7 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
             >
               <title>Drag to rotate (15° steps, hold Alt for free)</title>
             </circle>
+            <circle cx={handle[0]} cy={handle[1]} r={Math.max(3.4, 20 / v.s)} fill="transparent" onPointerDown={(e) => onRotatePointerDown(e, p)} />
             {rotPreview && (
               <text x={handle[0]} y={handle[1] - 6} fontSize={5} textAnchor="middle" fill="#2f80ed" fontWeight={600}>
                 {Math.round(rotPreview.rotation)}°
@@ -775,6 +818,7 @@ export const PlanCanvas = forwardRef<CanvasHandle, Props>(function PlanCanvas(pr
         viewBox={`${vb.x} ${vb.y} ${vb.w} ${vb.h}`}
         data-export-viewbox={`${full.x} ${full.y} ${full.w} ${full.h}`}
         fontFamily="system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+        onPointerDownCapture={onTouchStart}
         onPointerDown={onSvgPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
