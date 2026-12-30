@@ -160,7 +160,7 @@ export function ItemEditor({
                 <label className="field">
                   <span>Category</span>
                   <select value={it.category} onChange={(e) => set({ category: e.target.value as Category })}>
-                    {(Object.keys(CATEGORY_LABEL) as Category[]).map((c) => (
+                    {(Object.keys(CATEGORY_LABEL) as Category[]).filter((c) => c !== 'cutout' || it.category === c).map((c) => (
                       <option key={c} value={c}>
                         {CATEGORY_LABEL[c]}
                       </option>
