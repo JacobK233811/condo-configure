@@ -270,16 +270,18 @@ function StaticPlan({ plan, showGrid, showSlabPhotos }: { plan: FloorPlan; showG
           )}
         </g>
       ))}
-      {/* scale bar */}
-      <g transform={`translate(${home.x + 30} ${home.y + home.h - 34})`} fontSize={5} fill="#4b463f" pointerEvents="none">
-        {[0, 1, 2, 3, 4].map((i) => (
-          <rect key={i} x={i * 12} y={0} width={12} height={3} fill={i % 2 ? '#fff' : '#4b463f'} stroke="#4b463f" strokeWidth={0.4} />
-        ))}
-        <text x={0} y={10}>0</text>
-        <text x={60} y={10} textAnchor="middle">
-          5 ft
-        </text>
-      </g>
+      {/* scale bar, left off when there are only slabs to look at */}
+      {(!plan.slabs?.length || hasPlan(plan)) && (
+        <g transform={`translate(${home.x + 30} ${home.y + home.h - 34})`} fontSize={5} fill="#4b463f" pointerEvents="none">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <rect key={i} x={i * 12} y={0} width={12} height={3} fill={i % 2 ? '#fff' : '#4b463f'} stroke="#4b463f" strokeWidth={0.4} />
+          ))}
+          <text x={0} y={10}>0</text>
+          <text x={60} y={10} textAnchor="middle">
+            5 ft
+          </text>
+        </g>
+      )}
     </g>
   );
 }

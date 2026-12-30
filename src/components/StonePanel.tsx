@@ -1,0 +1,118 @@
+import { download } from '../lib/files';
+import type { PieceReport } from '../lib/geometry';
+import { cutListCsv, cutRows, rulesOf, sizeText, slabYield, toDxf, type StoneRules } from '../lib/stone';
+import type { FloorPlan, Item, Layout } from '../lib/types';
+import { LengthInput } from './Controls';
+import { IconX } from './Icons';
+
+interface Props {
+  plan: FloorPlan;
+  items: Item[];
+  layout: Layout;
+  reports: Map<string, PieceReport>;
+  notice: string | null;
+  onAddSlab(): void;
+  onRemoveSlab(id: string): void;
+  onAddPiece(): void;
+  onPlace(ids: string[]): void;
+  onSelect(id: string): void;
+  onRules(r: StoneRules): void;
+  onSheet(): void;
+  onClose(): void;
+}
+
+export function StonePanel(p: Props) {
+  const rows = cutRows(p.items, p.layout, p.plan);
+  const rules = rulesOf(p.plan);
+  const slabs = p.plan.slabs ?? [];
+  const waiting = rows.filter((r) => !r.slab);
+  const problems = rows.filter((r) => r.slab && p.reports.get(r.item.id)?.invalid);
+  const stamp = new Date().toISOString().slice(0, 10);
+  const ready = slabs.length > 0 && rows.length > 0 && !waiting.length && !problems.length;
+
+  return (
+    <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && p.onClose()}>
+      <div className="modal stone" role="dialog" aria-label="Stone layout">
+        <div className="modal-head">
+          <h2>Stone layout</h2>
+          <button type="button" className="icon-btn" onClick={p.onClose} aria-label="Close">
+            <IconX size={18} />
+          </button>
+        </div>
+        <div className="modal-body">
+          <section className="st-section">
+            <h3>Slabs</h3>
+            {slabs.map((s) => {
+              const y = slabYield(rows, s);
+              return (
+                <div key={s.id} className="stone-row">
+                  <img src={s.image} alt="" />
+                  <span>
+                    <strong>{s.name}</strong> {s.dims}
+                    <br />
+                    {y.used.toFixed(1)} of {y.total.toFixed(1)} sq ft used ({y.percent}%), {100 - y.percent}% left over
+                  </span>
+                  <button type="button" className="link-btn" onClick={() => p.onRemoveSlab(s.id)}>
+                    Remove
+                  </button>
+                </div>
+              );
+            })}
+            <button type="button" className="btn" onClick={p.onAddSlab}>
+              Add slab photo
+            </button>
+          </section>
+          <section className="st-section">
+            <h3>Pieces</h3>
+            {rows.map((r) => {
+              const issues = r.slab ? p.reports.get(r.item.id)?.issues : ['Not on a slab yet'];
+              return (
+                <button key={r.item.id} type="button" className="stone-row piece" onClick={() => p.onSelect(r.item.id)}>
+                  <b>{r.n}</b>
+                  <span>
+                    <strong>{r.item.name}</strong> {sizeText(r.item)}
+                    {!!issues?.length && <em>{issues.join('. ')}</em>}
+                  </span>
+                </button>
+              );
+            })}
+            <div className="stone-actions">
+              <button type="button" className="btn" onClick={p.onAddPiece}>
+                Add piece
+              </button>
+              <button type="button" className="btn" disabled={!slabs.length || !waiting.length} onClick={() => p.onPlace(waiting.map((r) => r.item.id))}>
+                Place {waiting.length || ''} waiting
+              </button>
+            </div>
+            {p.notice && <p className="form-error">{p.notice}</p>}
+          </section>
+          <section className="st-section">
+            <h3>Cutting rules</h3>
+            <div className="field-row">
+              <label className="field">
+                <span>Saw gap between pieces</span>
+                <LengthInput value={rules.gap} allowZero onChange={(gap) => p.onRules({ ...rules, gap })} />
+              </label>
+              <label className="field">
+                <span>Slab edge margin</span>
+                <LengthInput value={rules.edge} allowZero onChange={(edge) => p.onRules({ ...rules, edge })} />
+              </label>
+            </div>
+          </section>
+        </div>
+        <div className="modal-foot">
+          {!ready && rows.length > 0 && <span className="stone-hold">Place every piece and clear the warnings to export a DXF.</span>}
+          <button type="button" className="btn" disabled={!rows.length} onClick={() => download(`cut-list-${stamp}.csv`, new Blob([cutListCsv(rows)], { type: 'text/csv' }))}>
+            Cut list (CSV)
+          </button>
+          <button type="button" className="btn" disabled={!ready} onClick={() => download(`slab-layout-${stamp}.dxf`, new Blob([toDxf(rows, p.plan)], { type: 'application/dxf' }))}>
+            DXF
+          </button>
+          <button type="button" className="btn primary" disabled={!ready} onClick={p.onSheet}>
+            Approval sheet
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

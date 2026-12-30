@@ -41,6 +41,7 @@ interface Props {
   onImportJson(): void;
   onReset(): void;
   onUploadPlan(): void;
+  onOpenStone(): void;
   hasSlabs: boolean;
   hasTracedImage: boolean;
   saveChip: { tone: 'ok' | 'warn' | 'bad' | 'muted'; label: string; title: string };
@@ -86,6 +87,9 @@ export function TopBar(p: Props) {
         <button type="button" className={`save-chip ${p.saveChip.tone}`} title={p.saveChip.title} onClick={p.onOpenStorage}>
           <span className="dot" />
           {p.saveChip.label}
+        </button>
+        <button type="button" className="btn small stone-btn" onClick={p.onOpenStone}>
+          Stone layout
         </button>
         <div className="seg dark" role="toolbar" aria-label="Tools">
           <button type="button" className={p.tool === 'select' ? 'on' : ''} onClick={() => p.setTool('select')} title="Move (V)">
