@@ -15,6 +15,7 @@ export const EMPTY_PLAN: FloorPlan = {};
 export function viewBounds(plan: FloorPlan): Rect {
   // Room above each slab for its label.
   const slabs = (plan.slabs ?? []).map(({ rect: r }) => ({ x: r.x, y: r.y - 24, w: r.w, h: r.h + 24 }));
+  if (plan.board) slabs.push(plan.board);
   if (plan.viewBounds && !slabs.length) return plan.viewBounds;
   const rects = [...(plan.viewBounds ? [plan.viewBounds] : (plan.bounds ?? [])), ...slabs];
   if (plan.image && !plan.viewBounds) rects.push({ x: plan.image.x, y: plan.image.y, w: plan.image.width, h: plan.image.height });

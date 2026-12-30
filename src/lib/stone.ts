@@ -104,14 +104,32 @@ export function slabIssues(
   return issues;
 }
 
+/** Where a cut piece came from, in plan coordinates. */
+export function cutPlacement(plan: FloorPlan, item: Item): Placement | undefined {
+  const slab = item.cut && plan.slabs?.find((s) => s.id === item.cut!.slabId);
+  if (!slab || !item.cut) return undefined;
+  return { itemId: item.id, x: slab.rect.x + item.cut.x, y: slab.rect.y + item.cut.y, rotation: item.cut.rotation };
+}
+
+/** The holes already cut out of the slabs, which nothing else can use. */
+export function holes(items: Map<string, Item>, plan: FloorPlan) {
+  return [...items.values()].flatMap((item) => {
+    const p = cutPlacement(plan, item);
+    return p ? [{ item, p }] : [];
+  });
+}
+
 /** First clean spot for a piece, scanning each slab in turn. */
 export function findSpot(item: Item, layout: Layout, items: Map<string, Item>, plan: FloorPlan): Placement | null {
-  const others = layout.placements
-    .filter((p) => p.itemId !== item.id)
-    .flatMap((p) => {
-      const it = items.get(p.itemId);
-      return it ? [{ item: it, p }] : [];
-    });
+  const others = [
+    ...layout.placements
+      .filter((p) => p.itemId !== item.id)
+      .flatMap((p) => {
+        const it = items.get(p.itemId);
+        return it && !it.cut ? [{ item: it, p }] : [];
+      }),
+    ...holes(items, plan),
+  ];
   const { edge } = rulesOf(plan);
   for (const { rect } of plan.slabs ?? []) {
     for (const rotation of [0, 90]) {
@@ -128,6 +146,52 @@ export function findSpot(item: Item, layout: Layout, items: Map<string, Item>, p
   return null;
 }
 
+/**
+ * A blank area for arranging cut pieces, clear of the floor plan and the slabs,
+ * with a starting spot for each piece.
+ */
+export function layOutBoard(plan: FloorPlan, pieces: Item[]) {
+  const left = plan.image ? plan.image.x + plan.image.width + 48 : 0;
+  const top = plan.board ? plan.board.y + plan.board.h : 0;
+  const wide = Math.max(180, ...pieces.map((i) => i.width + 24));
+  let x = 12;
+  let y = 24;
+  let row = 0;
+  const spots = pieces.map((item) => {
+    const d = itemDepth(item);
+    if (x + item.width > wide - 12) {
+      x = 12;
+      y += row + 10;
+      row = 0;
+    }
+    const spot = { itemId: item.id, x: (plan.board?.x ?? left) + x + item.width / 2, y: top + y + d / 2, rotation: 0 };
+    x += item.width + 10;
+    row = Math.max(row, d);
+    return spot;
+  });
+  const board = {
+    x: plan.board?.x ?? left,
+    y: plan.board?.y ?? 0,
+    w: Math.max(plan.board?.w ?? 0, wide),
+    h: top - (plan.board?.y ?? 0) + y + row + 60,
+  };
+  return { board, spots };
+}
+
+/** Lines up edges with a neighbouring cut piece, so seams meet cleanly. */
+export function alignSeams(box: { x: number; y: number; w: number; h: number }, others: { x: number; y: number; w: number; h: number }[]) {
+  let dx = 0;
+  let dy = 0;
+  const near = 3;
+  for (const o of others) {
+    const sideBySide = Math.abs(box.x - (o.x + o.w)) < 0.5 || Math.abs(box.x + box.w - o.x) < 0.5;
+    const stacked = Math.abs(box.y - (o.y + o.h)) < 0.5 || Math.abs(box.y + box.h - o.y) < 0.5;
+    if (sideBySide) for (const d of [o.y - box.y, o.y + o.h - box.y - box.h]) if (!dy && Math.abs(d) <= near) dy = d;
+    if (stacked) for (const d of [o.x - box.x, o.x + o.w - box.x - box.w]) if (!dx && Math.abs(d) <= near) dx = d;
+  }
+  return { dx, dy };
+}
+
 export interface CutRow {
   n: number;
   item: Item;
@@ -140,7 +204,8 @@ export function cutRows(inventory: Item[], layout: Layout, plan: FloorPlan): Cut
   return inventory
     .filter((i) => i.category === 'stone')
     .map((item, i) => {
-      const placement = layout.placements.find((p) => p.itemId === item.id);
+      // Once cut, a piece belongs to its spot on the slab wherever it has been moved since.
+      const placement = cutPlacement(plan, item) ?? layout.placements.find((p) => p.itemId === item.id);
       return { n: i + 1, item, placement, slab: placement && slabUnder(plan, placement) };
     });
 }

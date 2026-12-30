@@ -19,6 +19,14 @@ export interface TopNotch {
   depth: number;
 }
 
+/** Where a stone piece was cut from: its centre, measured from the slab's top-left corner. */
+export interface Cut {
+  slabId: string;
+  x: number;
+  y: number;
+  rotation: number;
+}
+
 /** A piece of furniture in the inventory. All lengths are inches. */
 export interface Item {
   id: string;
@@ -44,6 +52,8 @@ export interface Item {
   clearanceFront: number;
   notes?: string;
   createdAt: number;
+  /** Set once a stone piece has been mock cut; it then carries that patch of the slab. */
+  cut?: Cut;
 }
 
 /** Where an item sits on a layout. x/y are the item's centre, in inches. */
@@ -52,6 +62,8 @@ export interface Placement {
   x: number;
   y: number;
   rotation: number;
+  /** Left-right mirror, to preview a book-matched pair. */
+  mirror?: boolean;
 }
 
 export interface Layout {
@@ -120,6 +132,8 @@ export interface FloorPlan {
   bifold?: [Pt, Pt][];
   barn?: Rect;
   slabs?: SlabDef[];
+  /** Open area where cut stone pieces are arranged. */
+  board?: Rect;
   /** Saw gap and slab edge margin, in inches. */
   stoneRules?: { gap: number; edge: number };
   decorUnder?: Decor[];

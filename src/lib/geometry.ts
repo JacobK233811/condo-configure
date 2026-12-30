@@ -1,5 +1,5 @@
 import { rectPoly } from './floorplan';
-import { slabIssues, slabUnder } from './stone';
+import { holes, slabIssues, slabUnder } from './stone';
 import type { FloorPlan, Item, Layout, Placement, Pt, Rect } from './types';
 
 export const EPS = 0.3;
@@ -91,7 +91,8 @@ export function localPath(item: Item): string {
   return `M ${-w / 2} ${-d / 2} H ${w / 2} V ${d / 2} H ${-w / 2} Z`;
 }
 
-export function transformPt([x, y]: Pt, p: { x: number; y: number; rotation: number }): Pt {
+export function transformPt([px, y]: Pt, p: { x: number; y: number; rotation: number; mirror?: boolean }): Pt {
+  const x = p.mirror ? -px : px;
   const a = (p.rotation * Math.PI) / 180;
   const c = Math.cos(a);
   const s = Math.sin(a);
@@ -229,9 +230,18 @@ export function analyzeLayout(placements: Placement[], items: Map<string, Item>,
     const clearanceIssues: string[] = [];
     const isRug = e.item.category === 'rug';
     const isStone = e.item.category === 'stone';
+    // A cut piece is being arranged: the only problem is two pieces on top of each other.
+    if (e.item.cut) {
+      const found = entries
+        .filter((o) => o !== e && o.item.cut && polysOverlap(e.polys, o.polys))
+        .map((o) => `Overlaps ${o.item.name}`);
+      out.set(e.p.itemId, { invalid: found.length > 0, issues: found, clearanceIssues });
+      continue;
+    }
     // With slabs loaded, a stone piece is either on a slab (cutting rules) or installed on the floor.
     if (isStone && plan.slabs?.length && (slabUnder(plan, e.p) || !plan.bounds?.length || !inBounds(e.polys, plan.bounds))) {
-      const found = slabIssues(e.item, e.p, entries, plan);
+      const uncut = entries.filter((o) => !o.item.cut);
+      const found = slabIssues(e.item, e.p, [...uncut, ...holes(items, plan)], plan);
       out.set(e.p.itemId, { invalid: found.length > 0, issues: found, clearanceIssues });
       continue;
     }
