@@ -39,26 +39,6 @@ function thickStrokes(dark: Mask, w: number, h: number, r: number): Mask {
   return dilate(core, w, h, r);
 }
 
-/** Long straight thin lines: windows, railings, counters. */
-function longLines(dark: Mask, w: number, h: number, minLen: number): Mask {
-  const out = new Uint8Array(w * h);
-  const scan = (outer: number, inner: number, at: (o: number, i: number) => number, beside: number) => {
-    for (let o = 1; o < outer - 1; o++) {
-      let start = 0;
-      for (let i = 0; i <= inner; i++) {
-        // Allow a pixel of drift, since scans are rarely perfectly square.
-        const on = i < inner && (dark[at(o, i)] || dark[at(o, i) - beside] || dark[at(o, i) + beside]);
-        if (on) continue;
-        if (i - start >= minLen) for (let k = start; k < i; k++) if (dark[at(o, k)]) out[at(o, k)] = 1;
-        start = i + 1;
-      }
-    }
-  };
-  scan(h, w, (y, x) => y * w + x, w);
-  scan(w, h, (x, y) => y * w + x, 1);
-  return out;
-}
-
 /** Drops marks that are too small to be part of the building (title text, symbols). */
 function dropSmall(m: Mask, w: number, h: number, minSpan: number) {
   const seen = new Uint8Array(w * h);
@@ -143,19 +123,18 @@ function toRects(m: Mask, w: number, h: number, scale: number): Rect[] {
 export function tracePixels(rgba: Uint8ClampedArray, w: number, h: number, ipp: number) {
   const px = (inches: number) => Math.max(1, Math.round(inches / ipp));
   const dark = new Uint8Array(w * h);
-  // Window and railing lines are hairlines that scan as grey.
-  const ink = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) {
     const a = rgba[i * 4 + 3] / 255;
     const lum = 0.299 * rgba[i * 4] + 0.587 * rgba[i * 4 + 1] + 0.114 * rgba[i * 4 + 2];
-    const v = lum * a + 255 * (1 - a);
-    dark[i] = v < 120 ? 1 : 0;
-    ink[i] = v < 185 ? 1 : 0;
+    dark[i] = lum * a + 255 * (1 - a) < 100 ? 1 : 0;
   }
-  const walls = thickStrokes(dark, w, h, Math.max(1, Math.floor(px(2.2) / 2)));
-  const lines = longLines(ink, w, h, px(30));
-  for (let i = 0; i < w * h; i++) walls[i] = (dark[i] && walls[i]) || lines[i] ? 1 : 0;
-  dropSmall(walls, w, h, px(24));
+  // Only especially thick black strokes are walls: furniture outlines, counters and door swings are thinner.
+  // Solid shapes too fat to be a wall (a filled bed or table) are left out too. When in doubt, no wall.
+  const walls = thickStrokes(dark, w, h, Math.max(2, Math.floor(px(3) / 2)));
+  // Grown a little so a solid shape takes its rounded edge with it.
+  const blobs = dilate(thickStrokes(dark, w, h, Math.round(px(24) / 2)), w, h, px(4));
+  for (let i = 0; i < w * h; i++) walls[i] = dark[i] && walls[i] && !blobs[i] ? 1 : 0;
+  dropSmall(walls, w, h, px(18));
 
   let x0 = w, x1 = -1, y0 = h, y1 = -1;
   for (let y = 0; y < h; y++)
@@ -183,12 +162,18 @@ export function tracePixels(rgba: Uint8ClampedArray, w: number, h: number, ipp: 
       floor[i] = 1;
       area++;
     }
-  // A plan whose outline has a wide gap has no clear inside; keep the walls only.
-  const enclosed = area > 0.3 * (x1 - x0) * (y1 - y0);
+  // If the walls don't clearly close the plan (windows are thin lines), don't fence pieces in.
+  const enclosed = area > 0.75 * (x1 - x0) * (y1 - y0);
 
   const box = { x: x0 * ipp - 18, y: y0 * ipp - 18, w: (x1 - x0) * ipp + 36, h: (y1 - y0) * ipp + 60 };
   return { walls: toRects(walls, w, h, ipp), floor: enclosed ? toRects(floor, w, h, ipp) : null, box };
 }
+
+/** Bump when detection changes, so drawings traced by an older version are traced again. */
+export const TRACE_VERSION = 2;
+
+export const needsTrace = (plan: FloorPlan) =>
+  !!plan.image && !plan.traced && (plan.detected || !plan.walls) && plan.traceVersion !== TRACE_VERSION;
 
 /** Returns the plan with walls and floor filled in from its drawing. */
 export async function tracePlan(plan: FloorPlan): Promise<FloorPlan> {
@@ -203,14 +188,19 @@ export async function tracePlan(plan: FloorPlan): Promise<FloorPlan> {
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(img, 0, 0, c.width, c.height);
   const found = tracePixels(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, src.width / c.width);
-  if (!found) return { ...plan, detected: true };
+  // Start from the bare drawing, dropping anything an earlier detection added.
+  const base: FloorPlan = { ...plan, detected: true, traceVersion: TRACE_VERSION, bounds: [{ x: src.x, y: src.y, w: src.width, h: src.height }] };
+  delete base.walls;
+  delete base.rooms;
+  delete base.viewBounds;
+  delete base.homeBounds;
+  if (!found) return base;
   return {
-    ...plan,
-    detected: true,
+    ...base,
     walls: found.walls,
-    viewBounds: found.box,
-    homeBounds: found.box,
     ...(found.floor && {
+      viewBounds: found.box,
+      homeBounds: found.box,
       bounds: found.floor,
       rooms: found.floor.map((rect) => ({ name: '', rect, floor: 'wood' as const, label: [0, 0] as [number, number] })),
     }),

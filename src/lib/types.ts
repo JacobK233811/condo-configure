@@ -121,6 +121,8 @@ export interface FloorPlan {
   traced?: boolean;
   /** True once walls have been looked for in an uploaded drawing. */
   detected?: boolean;
+  /** Which version of wall detection produced the walls. */
+  traceVersion?: number;
   viewBounds?: Rect;
   homeBounds?: Rect;
   slabsBounds?: Rect;
