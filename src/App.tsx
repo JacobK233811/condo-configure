@@ -58,7 +58,14 @@ interface TrayPress {
   y: number;
 }
 
-export default function App() {
+/** Pro hands the app its workspace: where changes go, and what the save chip opens. */
+export interface Workspace {
+  chip: { tone: 'ok' | 'warn' | 'bad' | 'muted'; label: string; title: string };
+  onDoc(doc: Doc): void;
+  open(): void;
+}
+
+export default function App({ workspace }: { workspace?: Workspace }) {
   const { doc, apply, undo, redo, canUndo, canRedo, saveError } = useDocStore();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool>('select');
@@ -71,6 +78,8 @@ export default function App() {
   const [stoneNotice, setStoneNotice] = useState<string | null>(null);
   const replaceDoc = useCallback((d: Doc) => apply(() => d), [apply]);
   const sync = useSync(doc, replaceDoc);
+  const onDoc = workspace?.onDoc;
+  useEffect(() => onDoc?.(doc), [doc, onDoc]);
   const [measures, setMeasures] = useState<Measure[]>([]);
   const [zoomPct, setZoomPct] = useState(100);
   const [press, setPress] = useState<TrayPress | null>(null);
@@ -569,8 +578,9 @@ export default function App() {
         onExportPng={exportPng}
         onExportJson={exportJson}
         onImportJson={() => importRef.current?.click()}
-        saveChip={saveChip(sync)}
-        onOpenStorage={() => setStorageOpen(true)}
+        saveChip={workspace?.chip ?? saveChip(sync)}
+        onOpenStorage={workspace ? workspace.open : () => setStorageOpen(true)}
+        storageLabel={workspace && 'Projects & account…'}
         onUploadPlan={() => setPlanOpen(true)}
         onUploadSlab={() => setStoneView('slab')}
         onOpenStone={() => {

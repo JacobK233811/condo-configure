@@ -317,3 +317,10 @@ select.tag { cursor: pointer; }
 /* The layout list scrolls, which would otherwise clip its menu. */
 .layout-tabs .dropdown-panel { position: fixed; top: 52px; left: auto; }
 @media (max-width: 600px) { .layout-tabs .dropdown-panel { right: 8px; } }
+
+/* Pro: sign-in and projects */
+.modal-backdrop.gate { background: #1f2a3a; }
+.signin { width: min(380px, 100%); }
+.account-form { display: flex; flex-direction: column; gap: 10px; }
+.project-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid #eee5d3; }
+.project-row span { flex: 1; min-width: 0; }
