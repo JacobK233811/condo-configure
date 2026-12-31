@@ -47,6 +47,7 @@ interface Props {
   hasTracedImage: boolean;
   saveChip: { tone: 'ok' | 'warn' | 'bad' | 'muted'; label: string; title: string };
   onOpenStorage(): void;
+  storageLabel?: string;
 }
 
 export function TopBar(p: Props) {
@@ -143,7 +144,7 @@ export function TopBar(p: Props) {
               <button type="button" onClick={() => (p.onExportPng(), close())}>
                 <IconDownload size={14} /> Save plan as PNG
               </button>
-              <button type="button" onClick={() => (p.onOpenStorage(), close())}>Saving & sync…</button>
+              <button type="button" onClick={() => (p.onOpenStorage(), close())}>{p.storageLabel ?? 'Saving & sync…'}</button>
               <button type="button" onClick={() => (p.onExportJson(), close())}>Back up everything (JSON)</button>
               <button type="button" onClick={() => (p.onImportJson(), close())}>Restore from backup…</button>
               <hr />
