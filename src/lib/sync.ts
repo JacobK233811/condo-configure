@@ -1,7 +1,8 @@
 import type { Doc } from './types';
 import { isDoc } from './store';
+import { storageKey } from './edition';
 
-const META_KEY = 'condo-configure:sync';
+const META_KEY = storageKey('condo-configure:sync');
 export const GIST_FILE = 'condo-configure.json';
 const API = 'https://api.github.com';
 

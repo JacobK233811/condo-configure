@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { syncCutouts } from './cutouts';
+import { storageKey } from './edition';
 import { isPlan } from './floorplan';
 import type { Doc } from './types';
 
-const KEY = 'condo-configure:v1';
+const KEY = storageKey('condo-configure:v1');
 const MAX_HISTORY = 100;
 
 export function uid(prefix = 'id') {
