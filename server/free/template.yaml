@@ -1,0 +1,72 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Condo Configure free app behind a shared passcode. No database, no user data.
+
+Parameters:
+  AppPath:
+    Type: String
+    NoEcho: true
+    AllowedPattern: '/[A-Za-z0-9-]{8,64}'
+    Description: Secret path, for example /free- followed by random letters.
+  PasscodeHash:
+    Type: String
+    NoEcho: true
+    Description: scrypt$salt$hash, made by deploy.sh. Never the passcode itself.
+  SessionSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+  AlertEmail:
+    Type: String
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 5
+
+Resources:
+  Api:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      DefaultRouteSettings:
+        ThrottlingRateLimit: 20
+        ThrottlingBurstLimit: 40
+      # Slows passcode guessing: about one try a second across everyone.
+      RouteSettings:
+        'POST /{proxy+}':
+          ThrottlingRateLimit: 1
+          ThrottlingBurstLimit: 5
+
+  Gate:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: dist/
+      Handler: lambda.handler
+      Runtime: nodejs22.x
+      Architectures: [arm64]
+      MemorySize: 512
+      Timeout: 10
+      Environment:
+        Variables:
+          APP_PATH: !Ref AppPath
+          PASSCODE_HASH: !Ref PasscodeHash
+          SESSION_SECRET: !Ref SessionSecret
+      Events:
+        Read:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Path: '/{proxy+}', Method: GET }
+        Unlock:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Path: '/{proxy+}', Method: POST }
+
+  Budget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: !Ref MonthlyBudgetUsd, Unit: USD }
+      NotificationsWithSubscribers:
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 20 }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+
+Outputs:
+  Origin: { Value: !Sub 'https://${Api}.execute-api.${AWS::Region}.amazonaws.com' }
