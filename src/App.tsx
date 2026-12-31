@@ -7,6 +7,7 @@ import { PlanDialog } from './components/PlanDialog';
 import { SlabDialog } from './components/SlabDialog';
 import { StonePanel } from './components/StonePanel';
 import { ApprovalSheet } from './components/ApprovalSheet';
+import { KitchenPhotos } from './components/KitchenPhotos';
 import { PRESETS, cutoutsOn, edgeGaps, holeAt, isCutout, newCutout, fitsHost } from './lib/cutouts';
 import { addSlab, alignSeams, blocksCut, cutPlacement, findSpot, layOutBoard, slabUnder } from './lib/stone';
 import { PlanCanvas, type CanvasHandle, type Measure, type Tool, type ViewSettings } from './components/PlanCanvas';
@@ -66,7 +67,7 @@ export default function App() {
   const [editor, setEditor] = useState<{ item: Item | null; preset?: Partial<Item> } | null>(null);
   const [storageOpen, setStorageOpen] = useState(false);
   const [planOpen, setPlanOpen] = useState(false);
-  const [stoneView, setStoneView] = useState<'panel' | 'slab' | 'sheet' | null>(null);
+  const [stoneView, setStoneView] = useState<'panel' | 'slab' | 'sheet' | 'photo' | null>(null);
   const [threeD, setThreeD] = useState(false);
   const [stoneNotice, setStoneNotice] = useState<string | null>(null);
   const replaceDoc = useCallback((d: Doc) => apply(() => d), [apply]);
@@ -725,6 +726,7 @@ export default function App() {
           }}
           onRules={(stoneRules) => apply((d) => ({ ...d, plan: { ...d.plan, stoneRules } }))}
           onAddCutout={(preset) => addCutout(preset)}
+          onPhoto={() => setStoneView('photo')}
           onSheet={() => setStoneView('sheet')}
           onClose={() => setStoneView(null)}
         />
@@ -739,7 +741,14 @@ export default function App() {
           onClose={() => setStoneView(plan.slabs?.length ? 'panel' : null)}
         />
       )}
-      {stoneView === 'sheet' && <ApprovalSheet plan={plan} items={doc.items} layout={layout} onClose={() => setStoneView('panel')} />}
+      {stoneView === 'photo' && (
+        <KitchenPhotos
+          doc={doc}
+          onChange={(photos) => apply((d) => ({ ...d, photos: photos.length ? photos : undefined }))}
+          onClose={() => setStoneView('panel')}
+        />
+      )}
+      {stoneView === 'sheet' && <ApprovalSheet doc={doc} plan={plan} items={doc.items} layout={layout} onClose={() => setStoneView('panel')} />}
       {editor && <ItemEditor initial={editor.item} preset={editor.preset} onSave={saveItem} onCancel={() => setEditor(null)} />}
     </div>
   );
