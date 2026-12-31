@@ -21,6 +21,7 @@ interface Props {
   onSelect(id: string): void;
   onRules(r: StoneRules): void;
   onSheet(): void;
+  onPhoto(): void;
   onAddCutout(preset: (typeof PRESETS)[number]): void;
   onClose(): void;
 }
@@ -116,6 +117,15 @@ export function StonePanel(p: Props) {
                   + {c.name.replace(' cutout', '')}
                 </button>
               ))}
+            </div>
+          </section>
+          <section className="st-section">
+            <h3>Kitchen photo</h3>
+            <p className="slab-help">Optional. See a piece's stone on a photo of the client's counter.</p>
+            <div className="stone-actions">
+              <button type="button" className="btn small" onClick={p.onPhoto}>
+                Open kitchen photo
+              </button>
             </div>
           </section>
           <section className="st-section">

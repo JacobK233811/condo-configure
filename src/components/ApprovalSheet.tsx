@@ -1,13 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { renderPhoto } from '../lib/photo';
 import { cutRows, outline, sizeText, slabYield } from '../lib/stone';
 import { cutoutsOn, edgeGaps, outlineInHost } from '../lib/cutouts';
 import { transformPt } from '../lib/geometry';
-import type { FloorPlan, Item, Layout } from '../lib/types';
+import type { Doc, FloorPlan, Item, Layout } from '../lib/types';
 import { IconX } from './Icons';
 
 const BUSINESS_KEY = 'condo-configure:business';
 
 interface Props {
+  doc: Doc;
   plan: FloorPlan;
   items: Item[];
   layout: Layout;
@@ -15,7 +17,20 @@ interface Props {
 }
 
 /** A printable page the client signs before anything is cut. */
-export function ApprovalSheet({ plan, items, layout, onClose }: Props) {
+export function ApprovalSheet({ doc, plan, items, layout, onClose }: Props) {
+  const [previews, setPreviews] = useState<{ id: string; name: string; url: string }[]>([]);
+  useEffect(() => {
+    let live = true;
+    const ids = new Set(doc.items.map((i) => i.id));
+    const wanted = (doc.photos ?? []).filter((p) => p.onSheet !== false && p.areas.some((a) => ids.has(a.itemId)));
+    Promise.all(wanted.map(async (p) => ({ id: p.id, name: p.name, url: await renderPhoto(doc, p) }))).then(
+      (list) => live && setPreviews(list),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+  }, [doc]);
   const [business, setBusiness] = useState(() => localStorage.getItem(BUSINESS_KEY) ?? '');
   const [client, setClient] = useState('');
   const rows = cutRows(items, layout, plan);
@@ -92,6 +107,12 @@ export function ApprovalSheet({ plan, items, layout, onClose }: Props) {
                 </figure>
               );
             })}
+            {previews.map((p) => (
+              <figure key={p.id}>
+                <figcaption>{p.name} · illustration only, not to scale</figcaption>
+                <img className="sheet-photo" src={p.url} alt={p.name} />
+              </figure>
+            ))}
             <table>
               <thead>
                 <tr>
