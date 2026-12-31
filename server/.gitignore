@@ -1,0 +1,8 @@
+dist/
+out/
+.aws-sam/
+samconfig.toml
+free/dist
+.aws-sam
+samconfig.toml
+free/.deploy.env
