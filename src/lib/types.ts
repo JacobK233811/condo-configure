@@ -151,12 +151,39 @@ export interface FloorPlan {
   decorOver?: Decor[];
 }
 
+/** A counter (or backsplash) marked on a kitchen photo, and the piece that fills it. */
+export interface PhotoArea {
+  itemId: string;
+  /** Photo pixels: back-left, back-right, front-right, front-left. */
+  corners: Pt[];
+  /** Quarter turns of the stone within those corners. */
+  turn: number;
+  flip?: boolean;
+}
+
+export interface KitchenPhoto {
+  id: string;
+  name: string;
+  image: string;
+  width: number;
+  height: number;
+  areas: PhotoArea[];
+  /** Carry the old counter's light and shadow over. On unless false. */
+  shading?: boolean;
+  /** Show the photo's own sink or cooktop through cutouts instead of a dark opening. */
+  through?: boolean;
+  /** Left off the approval sheet when false. */
+  onSheet?: boolean;
+}
+
 export interface Doc {
   version: 1;
   items: Item[];
   layouts: Layout[];
   activeLayoutId: string;
   plan?: FloorPlan;
+  /** Absent until someone adds a kitchen photo. */
+  photos?: KitchenPhoto[];
 }
 
 export const STATUS_LABEL: Record<Status, string> = {
