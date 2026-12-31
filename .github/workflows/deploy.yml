@@ -26,6 +26,15 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run build
+      # Set the repository variable PRO_URL only once Pro is live: this address then shows a
+      # "we moved" page that hands people their saved work. Delete the variable to undo.
+      - name: Publish the moved page
+        if: vars.PRO_URL != ''
+        env:
+          PRO_URL: ${{ vars.PRO_URL }}
+        run: |
+          rm -rf dist && mkdir dist
+          sed "s#__PRO_URL__#$PRO_URL#" cutover/index.html > dist/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
