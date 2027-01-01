@@ -55,16 +55,17 @@ async function token() {
 }
 
 async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
-  const res = await fetch(API + path, {
-    method,
-    headers: { authorization: `Bearer ${await token()}`, 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+  const headers = { authorization: `Bearer ${await token()}`, 'content-type': 'application/json' };
+  // A dropped or refused connection surfaces as the browser's own "Load failed"; say it plainly.
+  const res = await fetch(API + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }).catch(() => {
+    throw new Error('Could not reach the server. Check your connection and try again.');
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error ?? 'Could not reach the server.');
   return data as T;
 }
 
+export const getPlan = async () => (await api<{ plan: string }>('GET', '/me')).plan;
 export const listJobs = async () => (await api<{ jobs: JobSummary[] }>('GET', '/jobs')).jobs;
 export const deleteJob = (id: string) => api('DELETE', `/jobs/${id}`);
 
