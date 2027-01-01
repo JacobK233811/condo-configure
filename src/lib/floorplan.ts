@@ -27,6 +27,25 @@ export function viewBounds(plan: FloorPlan): Rect {
   return { x: x - 24, y: y - 24, w: right - x + 48, h: bottom - y + 48 };
 }
 
+/** What the Home button frames: the floor plan alone. Undefined when there is none. */
+export function homeArea(plan: FloorPlan): Rect | undefined {
+  if (plan.homeBounds) return plan.homeBounds;
+  if (!plan.image && !plan.bounds?.length) return undefined;
+  return viewBounds({ ...plan, slabs: undefined, board: undefined });
+}
+
+/** What the Slabs button frames. Worked out from the slabs themselves, which move as they're added and removed. */
+export function slabsArea(plan: FloorPlan): Rect | undefined {
+  const rects = (plan.slabs ?? []).map((s) => s.rect);
+  if (!rects.length) return undefined;
+  const x = Math.min(...rects.map((r) => r.x));
+  const y = Math.min(...rects.map((r) => r.y));
+  const right = Math.max(...rects.map((r) => r.x + r.w));
+  const bottom = Math.max(...rects.map((r) => r.y + r.h));
+  // Extra room above for the slab labels, and below so the buttons don't cover the stone.
+  return { x: x - 12, y: y - 36, w: right - x + 24, h: bottom - y + 72 };
+}
+
 export function hasPlan(plan: FloorPlan) {
   return !!(plan.image || plan.walls?.length || plan.rooms?.length);
 }
