@@ -4,6 +4,19 @@ import * as cloud from '../lib/cloud';
 type Step = 'in' | 'up' | 'confirm' | 'forgot' | 'reset';
 const TITLE = { in: 'Sign in', up: 'Create account', confirm: 'Confirm your email', forgot: 'Reset password', reset: 'Choose a new password' };
 
+/** Said at sign-in, at sign-up and to an account that hasn't been invited. */
+export function LicenseNote() {
+  return (
+    <p className="slab-help">
+      Pro needs a paid commercial license and an invite.{' '}
+      <a href="https://github.com/JacobK233811/condo-configure/issues/new" target="_blank" rel="noreferrer">
+        Ask for one with a GitHub issue
+      </a>
+      .
+    </p>
+  );
+}
+
 export function SignIn({ onSignedIn, note }: { onSignedIn(email: string): void; note?: string | null }) {
   const [email, setEmail] = useState('');
   const [step, setStep] = useState<Step>('in');
@@ -46,6 +59,7 @@ export function SignIn({ onSignedIn, note }: { onSignedIn(email: string): void; 
           <h2>Condo Configure · {TITLE[step]}</h2>
         </div>
         <div className="modal-body">
+          <LicenseNote />
           <form onSubmit={submit} className="account-form">
             <label className="field">
               <span>Email</span>
