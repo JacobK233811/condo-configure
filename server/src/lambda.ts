@@ -50,6 +50,8 @@ const store: Store = {
 const handle = createApi(store, process.env.DEFAULT_PLAN === 'paid' ? 'paid' : 'free');
 
 export async function handler(event: any) {
+  // The browser's preflight carries no token. API Gateway adds the CORS headers; it only needs a success status.
+  if (event.requestContext.http.method === 'OPTIONS') return { statusCode: 204 };
   const res = await handle({
     method: event.requestContext.http.method,
     path: event.rawPath,
