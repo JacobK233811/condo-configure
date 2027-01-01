@@ -38,7 +38,7 @@ export function createApi(store: Store, defaultPlan: 'free' | 'paid') {
     let body: any = {};
     try { body = req.body ? JSON.parse(req.body) : {}; } catch { return reply(400, { error: 'Bad request.' }); }
     const plan = ((await store.get(pk, 'PROFILE'))?.plan as string) ?? defaultPlan;
-    const paywall = () => reply(402, { error: 'This account cannot save yet.' });
+    const paywall = () => reply(402, { error: 'This account cannot save. Pro needs a paid commercial license and an invite.' });
     const [root, id, extra] = req.path.split('/').filter(Boolean);
 
     if (root === 'me' && req.method === 'GET') return reply(200, { plan });
