@@ -191,6 +191,10 @@ Resources:
         Any:
           Type: HttpApi
           Properties: { ApiId: !Ref Api, Path: '/{proxy+}', Method: ANY }
+        # Browsers send OPTIONS without a token first. Without this the ANY route's sign-in check refuses it.
+        Preflight:
+          Type: HttpApi
+          Properties: { ApiId: !Ref Api, Path: '/{proxy+}', Method: OPTIONS, Auth: { Authorizer: NONE } }
 
   Budget:
     Type: AWS::Budgets::Budget
