@@ -14,7 +14,7 @@ import { Thumb } from './components/Thumb';
 import { TopBar } from './components/TopBar';
 import { Tray } from './components/Tray';
 import { download, exportSvgPng, hasPhoto } from './lib/files';
-import { EMPTY_PLAN, hasPlan } from './lib/floorplan';
+import { EMPTY_PLAN, hasPlan, homeArea, slabsArea } from './lib/floorplan';
 import { analyzeLayout, isBlocked, normAngle, placedRects, polysBounds, snapPosition, stopAtWalls, worldPolys, itemDepth } from './lib/geometry';
 import { needsTrace, tracePlan } from './lib/trace';
 import { emptyDoc, isDoc, uid, useDocStore } from './lib/store';
@@ -650,8 +650,8 @@ export default function App() {
           )}
           {!!plan.slabs?.length && (
             <div className="plan-jumps" role="group" aria-label="Focus area">
-              <button type="button" onClick={() => canvasRef.current?.fit(plan.homeBounds)}>Home</button>
-              <button type="button" onClick={() => canvasRef.current?.fit(plan.slabsBounds)}>Slabs</button>
+              <button type="button" onClick={() => canvasRef.current?.fit(homeArea(plan))}>Home</button>
+              <button type="button" onClick={() => canvasRef.current?.fit(slabsArea(plan))}>Slabs</button>
               <button type="button" onClick={() => canvasRef.current?.fit()}>Fit all</button>
             </div>
           )}
