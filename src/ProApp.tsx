@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import App, { type Workspace } from './App';
-import { SignIn } from './components/SignIn';
+import { LicenseNote, SignIn } from './components/SignIn';
 import { IconX } from './components/Icons';
 import * as cloud from './lib/cloud';
 import { storageKey } from './lib/edition';
@@ -30,6 +30,8 @@ const deviceWork = () => {
 
 export default function ProApp() {
   const [email, setEmail] = useState(cloud.signedInAs);
+  /** Signed in, nothing saved, and not invited yet. */
+  const [locked, setLocked] = useState(false);
   const [open, setOpen] = useState<Open | null>(null);
   const [projects, setProjects] = useState<cloud.JobSummary[]>([]);
   const [dialog, setDialog] = useState(false);
@@ -147,6 +149,10 @@ export default function ProApp() {
         const v = settings[name as keyof typeof SETTING_KEYS];
         if (v !== undefined) localStorage.setItem(key, v);
       }
+      if (!jobs.length && (await cloud.getPlan()) !== 'paid') {
+        setLocked(true);
+        return;
+      }
       const cache = read<Cache>(CACHE);
       const local = read<Doc>(DOC);
       if (cache?.dirty && cache.owner === email && local && isDoc(local)) {
@@ -201,6 +207,36 @@ export default function ProApp() {
   }, [open, list, openProject]);
 
   if (!email) return <SignIn onSignedIn={(who) => (setError(null), setEmail(who))} note={error} />;
+  if (locked)
+    return (
+      <div className="modal-backdrop gate">
+        <div className="modal signin" role="dialog" aria-label="Invite needed">
+          <div className="modal-head">
+            <h2>Condo Configure · Invite needed</h2>
+          </div>
+          <div className="modal-body">
+            <p>Your account was created, but it hasn't been invited yet.</p>
+            <LicenseNote />
+            <p className="slab-help">{email}</p>
+            <button type="button" className="btn primary wide" onClick={() => location.reload()}>
+              I've been invited, try again
+            </button>
+            <button
+              type="button"
+              className="link-btn"
+              onClick={() => {
+                cloud.signOut();
+                setLocked(false);
+                setError(null);
+                setEmail(null);
+              }}
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   if (!open)
     return (
       <div className="modal-backdrop gate">
