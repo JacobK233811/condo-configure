@@ -16,7 +16,7 @@ Drag-and-drop furniture planner that works on your own floor plan, drawn to scal
 
 ## Hosting
 
-`.github/workflows/deploy.yml` builds and publishes to GitHub Pages on every push to `main`. Enable it once under **Settings → Pages → Source: GitHub Actions**.
+`.github/workflows/deploy.yml` publishes the [user guide](https://jacobk233811.github.io/condo-configure/) in `docs/` to GitHub Pages on every push to `main`. The app itself is no longer served there: Free and Pro run on AWS and are deployed from the `server/` scripts on the `free-and-pro` branch.
 
 ## Develop
 
