@@ -1,3 +1,4 @@
+# Pages serves the user guide in docs/. The apps are deployed to AWS from server/ (branch free-and-pro).
 name: Deploy to GitHub Pages
 
 on:
@@ -29,7 +30,7 @@ jobs:
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: docs
   deploy:
     needs: build
     runs-on: ubuntu-latest
